@@ -2,7 +2,11 @@
 
 defpseudodev nvmm
 
-file	dev/nvmm/nvmm.c				nvmm
+file	dev/nvmm/nvmm.c				nvmm	needs-flag
+
+ifdef aarch64
+file	dev/nvmm/aarch64/nvmm_aarch64.c		nvmm
+endif
 
 ifdef amd64
 file	dev/nvmm/x86/nvmm_x86.c			nvmm
