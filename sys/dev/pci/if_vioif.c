@@ -65,6 +65,7 @@ __KERNEL_RCSID(0, "$NetBSD: if_vioif.c,v 1.117 2026/12/04 06:32:06 ozaki-r Exp $
 
 #include "ioconf.h"
 
+#define XXXNH
 #ifdef NET_MPSAFE
 #define VIOIF_MPSAFE	1
 #define VIOIF_MULTIQ	1
