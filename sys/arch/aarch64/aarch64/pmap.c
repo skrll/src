@@ -49,6 +49,7 @@ __KERNEL_RCSID(0, "$NetBSD: pmap.c,v 1.161 2026/12/30 17:58:30 skrll Exp $");
 
 #include <uvm/uvm.h>
 #include <uvm/pmap/pmap_pvt.h>
+#include <uvm/pmap/pmap_tlb.h>
 
 #include <arm/cpufunc.h>
 
