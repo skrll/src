@@ -1,0 +1,72 @@
+TODO
+
+- MVP (minimum viable product)
+  - timers
+  - PMU (mostly done)
+    - interrupts
+  - VHE and NVHE
+  - Test as working (survives atf run) on
+    - rpi5
+    - rpi4
+    - lx2k
+    - thunderx
+    - orion o6 (tricky due to big.LITTLE)
+  - stable
+  - multiple CPUs
+  - reboot
+  - some sort of capability framework or ID_AA64* registers
+
+- performance
+  - NVHE: invalidation list which is "issued" on vmenter
+    "small" array of entries which is flushed if full (should never happen?)
+
+- bugs
+
+  [ 8050.6483881] pad0: detached
+  qemu-system-aarch64: NVMM: Mem Assist Failed [gpa=0x801000c]
+  qemu-system-aarch64: NVMM: Failed to execute a VCPU.
+  [1]   Abort trap (core dumped) /home/nick/netbsd/nick-aa64nvmm/qemu/build/qem...
+  $
+
+- timers
+  - virtual and physical?
+  - virtualise completly (no need, but maybe do it for the physical timer)
+  - migration support
+  - NVHE - should copy from host EL1 to EL2 so host can tick while in guest
+    (non-secure physical timer exist with ARMv8.0)
+
+- reboot qemu-system-aarch64: XXX: NOTYET: NVMM_VCPU_EXIT_MSR @ ffffc000000bdb88 (esr 62141c34) ( 1,  0,  7, 10,  2)
+
+- check panic works for non-VHE EL2
+- BE support?
+- aarch32 support?
+- debug registers
+- PMU
+
+- Use capabilities for AA32? others?
+- Just use ID registers?
+
+- non-VHE
+  - check translation tables and memory direct map for EL2 kernel.
+    right list of memory (see nvmm_aarch64_el2_setup)? Maybe have
+    a super small kernel which only maps a strict subset.
+    - trap handlers
+    - cpu_info
+    - cpudata
+  - identity mapping with cache on earlier? yes!
+  - more register parameters to hvc_init?
+  - work out arguments are really needed for nvmm_aarch64_maintain_ipa
+    (gva?)
+
+
+
+DONE
+- update intr_{,un}mask to support PPIs (and SGIs?)
+  - armgic_block_irqs
+    - sc_enabled_local handling not needed once APs are online?
+     - GICD_ICENABLER0 is banked - easy
+  - gicv3_block_irqs
+    - preemption issue (need a struct cpu_info * parameter?)
+      maybe preemption needs to be disabled for PPI masking? (yes)
+    - GICR_ISENABLER0 not banked - oh.
+
