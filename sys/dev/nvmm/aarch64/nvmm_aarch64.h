@@ -65,8 +65,10 @@ struct nvmm_aarch64_exit {
 	uint32_t insn;		// Used by the MMIO emulation code
 	struct {
 		uint64_t evt_pending:1;
+		/* Current timer IRQ levels, valid on every exit. */
 		uint64_t vtimer:1;
-		uint64_t rsvd:62;
+		uint64_t ptimer:1;
+		uint64_t rsvd:61;
 	} exitstate;
 };
 
