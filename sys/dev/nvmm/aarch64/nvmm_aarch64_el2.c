@@ -807,6 +807,8 @@ aarch64_vmexit_context(struct trapframe *tf, struct aarch64_cpudata *cpudata)
 	struct aarch64_cpudata_hyp * const hyp =
 	    aarch64nvmm_hyp_cpudata(cpudata);
 
+	hyp->guest_last_exit_time = reg_cntpct_el0_read();
+
 	/* save guest state */
 	vcpu_context_save(tf, &cpudata->guest, hyp);
 	/* load host state */
@@ -818,6 +820,9 @@ aarch64_vmexit_context(struct trapframe *tf, struct aarch64_cpudata *cpudata)
 //	uint64_t cntp_ctl = cpudata->guest.sprs[NVMM_AARCH64_SPR_CNTP_CTL_EL0];
 	cpudata->exit.exitstate.vtimer = aarch64_timer_interrupt(cntv_ctl);
 //	cpudata->exit.exitstate.ptimer = aarch64_timer_interrupt(cntp_ctl);
+
+	reg_cntvoff_el2_write(hyp->host_cntvoff_el2);
+	isb();
 
 	vcpu_context_dump(tf, &cpudata->guest, hyp, false, 0);
 
@@ -1585,6 +1590,16 @@ aarch64_el2_vmenter_context(struct trapframe *tf, struct aarch64_cpudata *cpudat
 	vcpu_context_save(tf, &cpudata->host, hyp);
 	/* load guest state */
 	vcpu_context_load(tf, &cpudata->guest, hyp);
+
+	hyp->host_cntvoff_el2 = reg_cntvoff_el2_read();
+	if (hyp->guest_last_time_valid) {
+		hyp->guest_cntvoff_el2 +=
+		    reg_cntpct_el0_read() - hyp->guest_last_exit_time;
+	} else {
+		hyp->guest_cntvoff_el2 = 0;
+		hyp->guest_last_time_valid = true;
+	}
+	reg_cntvoff_el2_write(hyp->guest_cntvoff_el2);
 
 	reg_vttbr_el2_write(cpudata->vttbr_el2);
 	reg_hstr_el2_write(0xffff);
