@@ -35,7 +35,10 @@ __KERNEL_RCSID(0, "$NetBSD: jh7110_pcie.c,v 1.3 2026/09/20 11:00:33 skrll Exp $"
 #include <sys/param.h>
 
 #include <sys/bitops.h>
+#include <sys/intr.h>
 #include <sys/kmem.h>
+#include <sys/mutex.h>
+#include <sys/systm.h>
 
 #include <dev/pci/pcivar.h>
 #include <dev/pci/pciconf.h>
@@ -50,6 +53,16 @@ struct jh7110_pcie_irq {
 	void			*jpi_arg;
 	int			(*jpi_fn)(void *);
 	int			jpi_mpsafe;
+};
+
+#define JH7110_PCIE_MSI_NUM	32
+
+struct jh7110_pcie_msi {
+	struct pci_attach_args	*jpm_pa;
+	int			(*jpm_func)(void *);
+	void			*jpm_arg;
+	int			jpm_ipl;
+	bool			jpm_mpsafe;
 };
 
 struct jh7110_pcie_softc {
@@ -73,6 +86,11 @@ struct jh7110_pcie_softc {
 
 	// # pins
 	struct jh7110_pcie_irq	*sc_irq[PCI_INTERRUPT_PIN_MAX];
+
+	struct md_pci_msi	sc_msi;
+	struct jh7110_pcie_msi	sc_msi_vector[JH7110_PCIE_MSI_NUM];
+	kmutex_t		sc_msi_lock;
+	uint32_t		sc_msi_addr;
 };
 
 #define	RD4(sc, reg)							      \
@@ -364,13 +382,372 @@ jh7110_pcie_intr(void *v)
 	if (status == 0)
 		return 0;
 
-	if (status & PLDA_ISTATUS_INT_INTX)
-		handled |= jh7110_pcie_intx_intr(sc, status);
+	const uint32_t intx_status = status & PLDA_ISTATUS_INT_INTX;
+	const uint32_t other_status = status & ~PLDA_ISTATUS_INT_INTX;
 
-	WR4(sc, PLDA_ISTATUS_LOCAL, status);
+	/* MSI is edge-triggered; acknowledge it before running the handlers. */
+	if (other_status != 0)
+		WR4(sc, PLDA_ISTATUS_LOCAL, other_status);
+
+	if (intx_status != 0) {
+		handled |= jh7110_pcie_intx_intr(sc, intx_status);
+
+		/* INTx is level-triggered, so acknowledge it after dispatch. */
+		WR4(sc, PLDA_ISTATUS_LOCAL, intx_status);
+	}
+
+	if (status & PLDA_ISTATUS_INT_MSI) {
+		uint32_t msi_status = RD4(sc, PLDA_ISTATUS_MSI);
+
+		if (msi_status != 0) {
+			WR4(sc, PLDA_ISTATUS_MSI, msi_status);
+			while (msi_status != 0) {
+				const u_int vec = ffs(msi_status) - 1;
+				struct jh7110_pcie_msi * const msi =
+				    &sc->sc_msi_vector[vec];
+				msi_status &= ~__BIT(vec);
+
+				if (msi->jpm_pa == NULL || msi->jpm_func == NULL)
+					continue;
+
+				if (!msi->jpm_mpsafe)
+					KERNEL_LOCK(1, NULL);
+				const int s = splraise(msi->jpm_ipl);
+				handled |= msi->jpm_func(msi->jpm_arg);
+				splx(s);
+				if (!msi->jpm_mpsafe)
+					KERNEL_UNLOCK_ONE(NULL);
+			}
+		}
+	}
 
 	return handled;
 }
+
+#ifdef __HAVE_PCI_MSI_MSIX
+static bool
+jh7110_pcie_msi_reserve(struct jh7110_pcie_softc *sc, int *count,
+    const struct pci_attach_args *pa, bool exact, bool contiguous,
+    int *vectors)
+{
+	int n, base;
+
+	mutex_enter(&sc->sc_msi_lock);
+	for (;;) {
+		for (base = 0; base + *count <= JH7110_PCIE_MSI_NUM;
+		    base += contiguous ? *count : 1) {
+			for (n = 0; n < *count; n++) {
+				if (sc->sc_msi_vector[base + n].jpm_pa != NULL)
+					break;
+			}
+			if (n == *count)
+				goto found;
+		}
+
+		if (exact || *count <= 1) {
+			mutex_exit(&sc->sc_msi_lock);
+			return false;
+		}
+		if (contiguous)
+			*count >>= 1;
+		else
+			(*count)--;
+	}
+
+found:
+	for (n = 0; n < *count; n++) {
+		const int vec = base + n;
+		struct pci_attach_args *new_pa =
+		    kmem_alloc(sizeof(*new_pa), KM_SLEEP);
+		memcpy(new_pa, pa, sizeof(*new_pa));
+		sc->sc_msi_vector[vec].jpm_pa = new_pa;
+		vectors[n] = vec;
+	}
+	mutex_exit(&sc->sc_msi_lock);
+
+	return true;
+}
+
+static pci_intr_handle_t *
+jh7110_pcie_msi_alloc(struct md_pci_msi *msi, int *count,
+    const struct pci_attach_args *pa, bool exact)
+{
+	struct jh7110_pcie_softc * const sc = msi->msi_priv;
+	pci_intr_handle_t *pih;
+	int off, n;
+
+	if (!pci_get_capability(pa->pa_pc, pa->pa_tag, PCI_CAP_MSI, &off, NULL))
+		return NULL;
+	if (*count <= 0 || *count > JH7110_PCIE_MSI_NUM)
+		return NULL;
+	if (!exact) {
+		while (!powerof2(*count))
+			(*count)--;
+	}
+	if (!powerof2(*count))
+		return NULL;
+
+	int vectors[JH7110_PCIE_MSI_NUM];
+	if (!jh7110_pcie_msi_reserve(sc, count, pa, exact, true, vectors)) {
+		return NULL;
+	}
+	pih = kmem_alloc(sizeof(*pih) * *count, KM_SLEEP);
+
+	const int base = vectors[0];
+	for (n = 0; n < *count; n++) {
+		pih[n] = MD_PCI_INTR_MSI |
+		    __SHIFTIN(vectors[n], MD_PCI_INTR_IRQ) |
+		    __SHIFTIN(n, MD_PCI_INTR_MSI_VEC) |
+		    __SHIFTIN(msi->msi_id, MD_PCI_INTR_FRAME);
+	}
+
+	pcireg_t ctl = pci_conf_read(pa->pa_pc, pa->pa_tag, off + PCI_MSI_CTL);
+	ctl &= ~(PCI_MSI_CTL_MSI_ENABLE | PCI_MSI_CTL_MME_MASK);
+	ctl |= __SHIFTIN(ilog2(*count), PCI_MSI_CTL_MME_MASK);
+	pci_conf_write(pa->pa_pc, pa->pa_tag, off + PCI_MSI_CTL, ctl);
+	if (ctl & PCI_MSI_CTL_64BIT_ADDR) {
+		pci_conf_write(pa->pa_pc, pa->pa_tag, off + PCI_MSI_MADDR64_LO,
+		    sc->sc_msi_addr);
+		pci_conf_write(pa->pa_pc, pa->pa_tag, off + PCI_MSI_MADDR64_HI, 0);
+		pci_conf_write(pa->pa_pc, pa->pa_tag, off + PCI_MSI_MDATA64, base);
+	} else {
+		pci_conf_write(pa->pa_pc, pa->pa_tag, off + PCI_MSI_MADDR,
+		    sc->sc_msi_addr);
+		pci_conf_write(pa->pa_pc, pa->pa_tag, off + PCI_MSI_MDATA, base);
+	}
+	ctl |= PCI_MSI_CTL_MSI_ENABLE;
+	pci_conf_write(pa->pa_pc, pa->pa_tag, off + PCI_MSI_CTL, ctl);
+
+	return pih;
+}
+
+static pci_intr_handle_t *
+jh7110_pcie_msix_alloc(struct md_pci_msi *msi, u_int *table_indexes,
+    int *count, const struct pci_attach_args *pa, bool exact)
+{
+	struct jh7110_pcie_softc * const sc = msi->msi_priv;
+	pci_intr_handle_t *pih;
+	bus_space_tag_t bst;
+	bus_space_handle_t bsh;
+	bus_size_t bsz;
+	uint32_t table_offset, table_size;
+	int n, off, bar, error;
+	pcireg_t tbl, ctl;
+
+	if (!pci_get_capability(pa->pa_pc, pa->pa_tag, PCI_CAP_MSIX, &off, NULL))
+		return NULL;
+
+	tbl = pci_conf_read(pa->pa_pc, pa->pa_tag, off + PCI_MSIX_TBLOFFSET);
+	bar = PCI_MAPREG_START + ((tbl & PCI_MSIX_TBLBIR_MASK) << 2);
+	table_offset = tbl & PCI_MSIX_TBLOFFSET_MASK;
+	const u_int ntable = pci_msix_count(pa->pa_pc, pa->pa_tag);
+	if (*count <= 0)
+		return NULL;
+	if (!exact) {
+		*count = MIN(*count, JH7110_PCIE_MSI_NUM);
+		*count = MIN(*count, ntable);
+	}
+	if (*count > JH7110_PCIE_MSI_NUM || (u_int)*count > ntable)
+		return NULL;
+	for (n = 0; n < *count; n++) {
+		const u_int table_index = table_indexes ? table_indexes[n] : n;
+		if (table_index >= ntable)
+			return NULL;
+		for (int i = 0; i < n; i++) {
+			const u_int prev_index = table_indexes ?
+			    table_indexes[i] : i;
+			if (table_index == prev_index)
+				return NULL;
+		}
+	}
+
+	table_size = ntable * PCI_MSIX_TABLE_ENTRY_SIZE;
+	error = pci_mapreg_submap(pa, bar,
+	    pci_mapreg_type(pa->pa_pc, pa->pa_tag, bar), BUS_SPACE_MAP_LINEAR,
+	    roundup(table_size, PAGE_SIZE), table_offset,
+	    &bst, &bsh, NULL, &bsz);
+	if (error != 0)
+		return NULL;
+
+	int vectors[JH7110_PCIE_MSI_NUM];
+	if (!jh7110_pcie_msi_reserve(sc, count, pa, exact, false, vectors)) {
+		bus_space_unmap(bst, bsh, bsz);
+		return NULL;
+	}
+	pih = kmem_alloc(sizeof(*pih) * *count, KM_SLEEP);
+
+	ctl = pci_conf_read(pa->pa_pc, pa->pa_tag, off + PCI_MSIX_CTL);
+	ctl &= ~PCI_MSIX_CTL_ENABLE;
+	pci_conf_write(pa->pa_pc, pa->pa_tag, off + PCI_MSIX_CTL, ctl);
+	for (n = 0; n < *count; n++) {
+		const u_int table_index = table_indexes ? table_indexes[n] : n;
+		const bus_size_t entry =
+		    table_index * PCI_MSIX_TABLE_ENTRY_SIZE;
+
+		pih[n] = MD_PCI_INTR_MSIX |
+		    __SHIFTIN(vectors[n], MD_PCI_INTR_IRQ) |
+		    __SHIFTIN(table_index, MD_PCI_INTR_MSI_VEC) |
+		    __SHIFTIN(msi->msi_id, MD_PCI_INTR_FRAME);
+		bus_space_write_4(bst, bsh,
+		    entry + PCI_MSIX_TABLE_ENTRY_ADDR_LO, sc->sc_msi_addr);
+		bus_space_write_4(bst, bsh,
+		    entry + PCI_MSIX_TABLE_ENTRY_ADDR_HI, 0);
+		bus_space_write_4(bst, bsh,
+		    entry + PCI_MSIX_TABLE_ENTRY_DATA, vectors[n]);
+		uint32_t vectctl = bus_space_read_4(bst, bsh,
+		    entry + PCI_MSIX_TABLE_ENTRY_VECTCTL);
+		vectctl &= ~PCI_MSIX_VECTCTL_MASK;
+		bus_space_write_4(bst, bsh,
+		    entry + PCI_MSIX_TABLE_ENTRY_VECTCTL, vectctl);
+	}
+	ctl |= PCI_MSIX_CTL_ENABLE;
+	ctl &= ~PCI_MSIX_CTL_FUNCMASK;
+	pci_conf_write(pa->pa_pc, pa->pa_tag, off + PCI_MSIX_CTL, ctl);
+	bus_space_unmap(bst, bsh, bsz);
+
+	return pih;
+}
+
+static void *
+jh7110_pcie_msi_intr_establish(struct md_pci_msi *msi,
+    pci_intr_handle_t pih, int ipl, int (*func)(void *), void *arg,
+    const char *xname)
+{
+	struct jh7110_pcie_softc * const sc = msi->msi_priv;
+	const u_int vec = __SHIFTOUT(pih, MD_PCI_INTR_IRQ);
+
+	KASSERT(vec < JH7110_PCIE_MSI_NUM);
+	struct jh7110_pcie_msi * const entry = &sc->sc_msi_vector[vec];
+	KASSERT(entry->jpm_pa != NULL);
+	KASSERT(entry->jpm_func == NULL);
+
+	entry->jpm_func = func;
+	entry->jpm_arg = arg;
+	entry->jpm_ipl = ipl;
+	entry->jpm_mpsafe = (pih & MD_PCI_INTR_MPSAFE) != 0;
+
+	return entry;
+}
+
+static void
+jh7110_pcie_msi_intr_release(struct md_pci_msi *msi,
+    pci_intr_handle_t *pih, int count)
+{
+	struct jh7110_pcie_softc * const sc = msi->msi_priv;
+
+	for (int n = 0; n < count; n++) {
+		const u_int vec = __SHIFTOUT(pih[n], MD_PCI_INTR_IRQ);
+		struct jh7110_pcie_msi * const entry =
+		    &sc->sc_msi_vector[vec];
+		struct pci_attach_args *pa = entry->jpm_pa;
+
+		if (pa == NULL)
+			continue;
+		if (pih[n] & MD_PCI_INTR_MSI) {
+			int off;
+			if (n == 0 &&
+			    pci_get_capability(pa->pa_pc, pa->pa_tag,
+			    PCI_CAP_MSI, &off, NULL)) {
+				pcireg_t ctl = pci_conf_read(pa->pa_pc,
+				    pa->pa_tag, off + PCI_MSI_CTL);
+				ctl &= ~PCI_MSI_CTL_MSI_ENABLE;
+				pci_conf_write(pa->pa_pc, pa->pa_tag,
+				    off + PCI_MSI_CTL, ctl);
+			}
+		} else {
+			int off;
+			if (pci_get_capability(pa->pa_pc, pa->pa_tag,
+			    PCI_CAP_MSIX, &off, NULL)) {
+				const pcireg_t tbl = pci_conf_read(pa->pa_pc,
+				    pa->pa_tag, off + PCI_MSIX_TBLOFFSET);
+				const int bar = PCI_MAPREG_START +
+				    ((tbl & PCI_MSIX_TBLBIR_MASK) << 2);
+				bus_space_tag_t bst;
+				bus_space_handle_t bsh;
+				bus_size_t bsz;
+				const u_int table_index =
+				    __SHIFTOUT(pih[n], MD_PCI_INTR_MSI_VEC);
+				const bus_size_t table_offset =
+				    tbl & PCI_MSIX_TBLOFFSET_MASK;
+				const bus_size_t table_size =
+				    pci_msix_count(pa->pa_pc, pa->pa_tag) *
+				    PCI_MSIX_TABLE_ENTRY_SIZE;
+				if (pci_mapreg_submap(pa, bar,
+				    pci_mapreg_type(pa->pa_pc, pa->pa_tag, bar),
+				    BUS_SPACE_MAP_LINEAR,
+				    roundup(table_size, PAGE_SIZE), table_offset,
+				    &bst, &bsh, NULL, &bsz) == 0) {
+					const bus_size_t entry_offset =
+					    table_index *
+					    PCI_MSIX_TABLE_ENTRY_SIZE;
+					uint32_t vectctl = bus_space_read_4(bst,
+					    bsh, entry_offset +
+					    PCI_MSIX_TABLE_ENTRY_VECTCTL);
+					vectctl |= PCI_MSIX_VECTCTL_MASK;
+					bus_space_write_4(bst, bsh,
+					    entry_offset +
+					    PCI_MSIX_TABLE_ENTRY_VECTCTL,
+					    vectctl);
+					bus_space_unmap(bst, bsh, bsz);
+				} else {
+					pcireg_t ctl = pci_conf_read(pa->pa_pc,
+					    pa->pa_tag, off + PCI_MSIX_CTL);
+					ctl &= ~PCI_MSIX_CTL_ENABLE;
+					pci_conf_write(pa->pa_pc, pa->pa_tag,
+					    off + PCI_MSIX_CTL, ctl);
+					device_printf(msi->msi_dev,
+					    "couldn't map MSI-X table to mask vector %u\n",
+					    table_index);
+				}
+			}
+		}
+
+		mutex_enter(&sc->sc_msi_lock);
+		entry->jpm_func = NULL;
+		entry->jpm_arg = NULL;
+		entry->jpm_pa = NULL;
+		mutex_exit(&sc->sc_msi_lock);
+		kmem_free(pa, sizeof(*pa));
+	}
+}
+
+static int
+jh7110_pcie_msi_init(struct jh7110_pcie_softc *sc)
+{
+	struct md_pci_msi *msi = &sc->sc_msi;
+
+	sc->sc_msi_addr = RD4(sc, PLDA_IMSI_ADDR);
+	if (sc->sc_msi_addr == 0)
+		return ENXIO;
+
+	mutex_init(&sc->sc_msi_lock, MUTEX_DEFAULT, IPL_NONE);
+	msi->msi_dev = sc->sc_phsc.sc_dev;
+	msi->msi_priv = sc;
+	msi->msi_alloc = jh7110_pcie_msi_alloc;
+	msi->msix_alloc = jh7110_pcie_msix_alloc;
+	msi->msi_intr_establish = jh7110_pcie_msi_intr_establish;
+	msi->msi_intr_release = jh7110_pcie_msi_intr_release;
+
+	int error = md_pci_msi_add(msi);
+	if (error != 0)
+		return error;
+
+	WR4(sc, PLDA_ISTATUS_MSI, 0xffffffff);
+	SET4(sc, PLDA_IMASK_LOCAL, PLDA_IMASK_INT_MSI);
+
+	return 0;
+}
+
+static uint32_t
+jh7110_pcie_get_frameid(void *v, uint32_t rid)
+{
+	struct pcihost_softc * const phsc = v;
+	struct jh7110_pcie_softc * const sc =
+	    container_of(phsc, struct jh7110_pcie_softc, sc_phsc);
+
+	return sc->sc_msi.msi_id;
+}
+#endif /* __HAVE_PCI_MSI_MSIX */
 
 static struct fdtbus_interrupt_controller_func jh7110_pcie_intxfuncs = {
 	.establish = jh7110_pcie_intx_establish,
@@ -694,11 +1071,24 @@ jh7110_pcie_attach(device_t parent, device_t self, void *aux)
 	}
 	aprint_normal_dev(self, "interrupting on %s\n", intrstr);
 
+#ifdef __HAVE_PCI_MSI_MSIX
+	pcihost_init(&phsc->sc_pc, phsc);
+	phsc->sc_pc.pc_get_frameid = jh7110_pcie_get_frameid;
+	error = jh7110_pcie_msi_init(sc);
+	if (error == 0) {
+		phsc->sc_pci_flags |= PCI_FLAGS_MSI_OKAY | PCI_FLAGS_MSIX_OKAY;
+	} else {
+		aprint_error_dev(self, "MSI/MSI-X unavailable: %d\n", error);
+	}
+#endif
+
 	fdtbus_register_interrupt_controller(self,
 	    OF_child(phsc->sc_phandle), &jh7110_pcie_intxfuncs);
 
 	phsc->sc_type = PCIHOST_ECAM;
+#ifndef __HAVE_PCI_MSI_MSIX
 	pcihost_init(&phsc->sc_pc, phsc);
+#endif
 
 	phsc->sc_pc.pc_bus_maxdevs = jh7110_pcie_bus_maxdevs;
 	phsc->sc_pc.pc_make_tag = jh7110_pcie_make_tag;
