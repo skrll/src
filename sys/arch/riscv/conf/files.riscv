@@ -94,6 +94,7 @@ include "dev/sdmmc/files.sdmmc"			# SD/MMC devices
 include "dev/scsipi/files.scsipi"
 include "dev/usb/files.usb"			# USB device support
 include "dev/pci/files.pci"			# PCI device support
+include "dev/pci/files.msi"			# PCI MSI/MSIX support
 
 #
 # Machine-dependent drivers

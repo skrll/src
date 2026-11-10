@@ -25,6 +25,7 @@ include "dev/bluetooth/files.bluetooth"		# Bluetooth devices
 include "dev/i2o/files.i2o"			# I2O devices
 include "dev/isa/files.isa"			# ISA devices
 include "dev/pci/files.pci"			# PCI devices
+include "dev/pci/files.msi"			# PCI MSI/MSIX
 include "dev/cardbus/files.cardbus"		#   and CardBus devices
 include "dev/pcmcia/files.pcmcia"		# PCMCIA devices
 include "dev/sdmmc/files.sdmmc"			# SD/MMC devices
