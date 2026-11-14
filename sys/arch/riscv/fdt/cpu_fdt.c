@@ -144,20 +144,10 @@ riscv_fdt_cpu_mpstart(void)
 
 		const paddr_t entry = KERN_VTOPHYS(cpu_mpstart);
 		struct sbiret sbiret = sbi_hart_start(hartid, entry, cpuindex);
-		switch (sbiret.error) {
-		case SBI_SUCCESS:
-			break;
-		case SBI_ERR_INVALID_ADDRESS:
-			break;
-		case SBI_ERR_INVALID_PARAM:
-			break;
-		case SBI_ERR_ALREADY_AVAILABLE:
-			break;
-		case SBI_ERR_FAILED:
-			break;
-		default:
-			aprint_error("%s: failed to enable CPU %#lx\n",
-			    __func__, hartid);
+		if (sbiret.error != SBI_SUCCESS) {
+			aprint_error("failed to enable CPU %#lx: %ld\n",
+			    hartid, sbiret.error);
+			continue;
 		}
 
 		size_t i;
