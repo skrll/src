@@ -157,6 +157,7 @@ apple_intc_unblock_irqs(struct pic_softc *pic, size_t irqbase, uint32_t mask)
 static void
 apple_intc_block_irqs(struct pic_softc *pic, size_t irqbase, uint32_t mask)
 {
+	// XXXNH
 }
 
 static void
