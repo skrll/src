@@ -231,6 +231,11 @@ struct pmap {
 #ifdef __HAVE_PMAP_MD
 	struct pmap_md		pm_md;
 #endif
+
+	/* for hypervisor */
+	bool			pm_stage2;
+	void *			pm_nvmm;	/* struct nvmmm_machine * */
+
 	struct pmap_asid_info	pm_pai[1];
 };
 

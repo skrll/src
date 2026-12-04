@@ -134,6 +134,8 @@ extern struct pmap	*const kernel_pmap_ptr;
 #define	PMAP_WIRED	0x00000010	/* wired mapping */
 #define	PMAP_CANFAIL	0x00000020	/* can fail if resource shortage */
 #define	PMAP_KMPAGE	0x00000040	/* [PA] page used for kernel memory */
+#define	PMAP_G2H	0x00000080	/* GPA-to-HPA (Stage-2 / G-stage) hypervisor mapping */
+
 #define	PMAP_MD_MASK	0xff000000	/* [BOTH] Machine-dependent bits */
 #define PMAP_PROT_MASK	0x0000000f	/* [BOTH] VM_PROT_* bit mask */
 

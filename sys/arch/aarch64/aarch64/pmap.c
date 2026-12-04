@@ -1915,7 +1915,8 @@ _pmap_enter(struct pmap *pm, vaddr_t va, paddr_t pa, vm_prot_t prot,
 	bool need_sync_icache, need_enter_pv;
 
 	UVMHIST_FUNC(__func__);
-	UVMHIST_CALLARGS(pmaphist, "pm=%p, kentermode=%d", pm, kenter, 0, 0);
+	UVMHIST_CALLARGS(pmaphist, "pm=%p, kentermode=%d stage=%d", pm, kenter,
+	    pmap->pm_stage2 ? 2 : 1, 0);
 	UVMHIST_LOG(pmaphist, "va=%016lx, pa=%016lx, prot=%08x, flags=%08x",
 	    va, pa, prot, flags);
 
@@ -1923,12 +1924,6 @@ _pmap_enter(struct pmap *pm, vaddr_t va, paddr_t pa, vm_prot_t prot,
 	KASSERT(!IN_DIRECTMAP_ADDR(va));
 	KASSERT((prot & VM_PROT_ALL) != VM_PROT_NONE);
 	KASSERT(pa < AARCH64_MAX_PA);
-
-	if (pm->pm_stage2) {
-		UVMHIST_LOG(pmaphist,
-		    "stage2: IPA(va)=%016lx, PA=%016lx, prot=%08x, flags=%08x",
-		    va, pa, prot, flags);
-	}
 
 #ifdef PMAPCOUNTERS
 	PMAP_COUNT(mappings);
