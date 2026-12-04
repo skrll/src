@@ -88,9 +88,21 @@ do {							\
 
 struct pmap_md {
 	paddr_t			pmd_l0_pa;
-};
 
-#define	pm_l0_pa	pm_md.pmd_l0_pa
+	/* for hypervisor */
+	int			pmd_st2_startlevel;	/* 0,1,2 */
+	int			pmd_st2_concatenate_num;/* 1-16 */
+	pd_entry_t	       *pmd_st2_table;		/* concatenated VTTBR */
+	paddr_t			pmd_st2_table_pa;
+};
+#define	pm_l0_pa		pm_md.pmd_l0_pa
+#define	pm_st2_startlevel	pm_md.pmd_st2_startlevel
+#define	pm_st2_concatenate_num	pm_md.pmd_st2_concatenate_num
+#define	pm_st2_table		pm_md.pmd_st2_table
+#define	pm_st2_table_pa		pm_md.pmd_st2_table_pa
+
+#define	pm_l0table		pm_pdetab->pde_pde
+#define	pm_l0table_pa		pm_md.pmd_l0_pa
 
 void	pmap_md_pdetab_init(struct pmap *);
 void	pmap_md_pdetab_fini(struct pmap *);
@@ -134,10 +146,13 @@ struct pmap_page {
 
 #define	PVLIST_EMPTY_P(pg)	VM_PAGEMD_PVLIST_EMPTY_P(VM_PAGE_TO_MD(pg))
 
-#define	LX_BLKPAG_OS_MODEMUL	LX_BLKPAG_OS_0
+#define	LX_BLKPAG_OS_STAGE2	LX_BLKPAG_OS_0
+#define	LX_BLKPAG_OS_MODEMUL	LX_BLKPAG_OS_1
+#define	lxpde_stage2(pde)	((pde) & LX_BLKPAG_OS_STAGE2)
+#define	lxpde_stage1(pde)	(!lxpde_stage2(pde))
 
-#define	PMAP_PTE_OS0		"modemul"
-#define	PMAP_PTE_OS1		"(unused)"
+#define	PMAP_PTE_OS0		"stage2"
+#define	PMAP_PTE_OS1		"modemul"
 
 static inline paddr_t
 pmap_l0pa(struct pmap *pm)
@@ -300,7 +315,13 @@ static inline pt_entry_t
 pte_prot_downgrade(pt_entry_t pte, vm_prot_t newprot)
 {
 	KASSERT((newprot & VM_PROT_READ) != 0);
-
+#if NNVMM > 0
+	const bool is_stage1_p = (pte & LX_BLKPAG_OS_STAGE2) == 0;
+#else
+	const bool is_stage1_p = true;
+#endif
+	const pt_entry_t lx_ap_ro = is_stage1_p ? LX_BLKPAG_AP_RO : LX_S2_BLKPAG_S2AP_RO;
+	const pt_entry_t lx_ap_mask = is_stage1_p ? LX_BLKPAG_AP : LX_S2_BLKPAG_S2AP;
 	/*
 	 * Modified state has been saved already by pmap_pte_protect.
 	 */
@@ -309,20 +330,26 @@ pte_prot_downgrade(pt_entry_t pte, vm_prot_t newprot)
 	const pt_entry_t pte_mod_tracking = cpu_has_hw_mod_p() ?
 	    LX_BLKPAG_DBM : LX_BLKPAG_OS_MODEMUL;
 
-	return (pte & ~(LX_BLKPAG_AP | LX_BLKPAG_DBM | LX_BLKPAG_OS_MODEMUL)) |
-	    (mod_tracking_p ? (LX_BLKPAG_AP_RO | pte_mod_tracking) :
-	    LX_BLKPAG_AP_RO);
+	return (pte & ~(lx_ap_mask | LX_BLKPAG_DBM | LX_BLKPAG_OS_MODEMUL)) |
+	    (mod_tracking_p ? (lx_ap_ro | pte_mod_tracking) : lx_ap_ro);
 }
 
 static inline pt_entry_t
 pte_clear_modify(pt_entry_t pte)
 {
+#if NNVMM > 0
+	const bool is_stage1_p = (pte & LX_BLKPAG_OS_STAGE2) == 0;
+#else
+	const bool is_stage1_p = true;
+#endif
+	const pt_entry_t lx_ap_mask = is_stage1_p ? LX_BLKPAG_AP : LX_S2_BLKPAG_S2AP;
+	const pt_entry_t lx_ap_ro = is_stage1_p ? LX_BLKPAG_AP_RO : LX_S2_BLKPAG_S2AP_RO;
+
 	if (cpu_has_hw_mod_p()) {
 		if ((pte & LX_BLKPAG_DBM) == 0)
 			return pte;
 
-		return (pte & ~LX_BLKPAG_AP) |
-		    LX_BLKPAG_AP_RO;
+		return (pte & ~lx_ap_mask) | lx_ap_ro;
 	} else {
 		/*
 		 * See the table in pte_make_enter.
@@ -331,8 +358,7 @@ pte_clear_modify(pt_entry_t pte)
 		 * emulation might have completed.
 		 */
 
-		return (pte & ~LX_BLKPAG_AP) |
-		    LX_BLKPAG_AP_RO | LX_BLKPAG_OS_MODEMUL;
+		return (pte & ~lx_ap_mask) | lx_ap_ro | LX_BLKPAG_OS_MODEMUL;
 	}
 
 }
@@ -343,11 +369,21 @@ pte_clear_reference(pt_entry_t pte)
         return pte & ~LX_BLKPAG_AF;
 }
 
+// XXXNH not strickly need on aarch64 so delete?
 static inline pt_entry_t
 pte_cached_change(pt_entry_t pte, bool cached)
 {
-	pte &= ~LX_BLKPAG_ATTR_MASK;
-	pte |= (cached ? LX_BLKPAG_ATTR_NORMAL_WB : LX_BLKPAG_ATTR_NORMAL_NC);
+#if NNVMM > 0
+	const bool is_stage1_p = (pte & LX_BLKPAG_OS_STAGE2) == 0;
+#else
+	const bool is_stage1_p = true;
+#endif
+	const pt_entry_t lx_normal_wb = is_stage1_p ? LX_BLKPAG_ATTR_NORMAL_WB : LX_S2_BLKPAG_MEMATTR_WB;
+	const pt_entry_t lx_normal_nc = is_stage1_p ? LX_BLKPAG_ATTR_NORMAL_NC : LX_S2_BLKPAG_MEMATTR_NC;
+	const pt_entry_t lx_attr_mask = is_stage1_p ? LX_BLKPAG_ATTR_MASK : LX_S2_BLKPAG_MEMATTR;
+
+	pte &= ~lx_attr_mask;
+	pte |= (cached ? lx_normal_wb : lx_normal_nc);
 
 	return pte;
 }
@@ -432,23 +468,27 @@ pte_pde_set(pd_entry_t *pdep, pd_entry_t npde)
 static inline pt_entry_t
 pte_memattr(u_int flags)
 {
-
+#if NNVMM > 0
+	const bool is_stage1_p = (flags & PMAP_G2H) == 0;
+#else
+	const bool is_stage1_p = true;
+#endif
 	switch (flags & (PMAP_DEV_MASK | PMAP_CACHE_MASK)) {
 	case PMAP_DEV_NP ... PMAP_DEV_NP | PMAP_CACHE_MASK:
 		/* Device-nGnRnE */
-		return LX_BLKPAG_ATTR_DEVICE_MEM_NP;
+		return is_stage1_p ? LX_BLKPAG_ATTR_DEVICE_MEM_NP : LX_S2_BLKPAG_MEMATTR_nGnRnE;
 	case PMAP_DEV ... PMAP_DEV | PMAP_CACHE_MASK:
 		/* Device-nGnRE */
-		return LX_BLKPAG_ATTR_DEVICE_MEM;
+		return is_stage1_p ? LX_BLKPAG_ATTR_DEVICE_MEM : LX_S2_BLKPAG_MEMATTR_nGnRE;
 	case PMAP_NOCACHE:
 	case PMAP_NOCACHE_OVR:
 	case PMAP_WRITE_COMBINE:
 		/* only no-cache */
-		return LX_BLKPAG_ATTR_NORMAL_NC;
+		return is_stage1_p ? LX_BLKPAG_ATTR_NORMAL_NC : LX_S2_BLKPAG_MEMATTR_NC;
 	case PMAP_WRITE_BACK:
 	case 0:
 	default:
-		return LX_BLKPAG_ATTR_NORMAL_WB;
+		return is_stage1_p ? LX_BLKPAG_ATTR_NORMAL_WB : LX_S2_BLKPAG_MEMATTR_WB;
 	}
 }
 
@@ -458,6 +498,7 @@ pte_make_kenter_pa(paddr_t pa, struct vm_page_md *mdpg, vm_prot_t prot,
     u_int flags)
 {
 	KASSERTMSG((pa & ~L3_PAG_OA) == 0, "pa %" PRIxPADDR, pa);
+	KASSERT((flags & PMAP_G2H) == 0);
 
 	pt_entry_t pte = pa
 	    | LX_VALID
@@ -485,6 +526,7 @@ static inline pt_entry_t
 pte_make_enter_efirt(paddr_t pa, vm_prot_t prot, u_int flags)
 {
 	KASSERTMSG((pa & ~L3_PAG_OA) == 0, "pa %" PRIxPADDR, pa);
+	KASSERT((flags & PMAP_G2H) == 0);
 
 	pt_entry_t npte = pa
 	    | LX_VALID
@@ -532,13 +574,24 @@ pte_make_enter(paddr_t pa, const struct vm_page_md *mdpg, vm_prot_t prot,
          *
          * [*] a write fault should be fixed up, and allowed.
          */
+
+#if NNVMM > 0
+	const bool is_stage1_p = (flags & PMAP_G2H) == 0;
+#else
+	const bool is_stage1_p = true;
+#endif
+	const pt_entry_t lx_ap_ro = is_stage1_p ? LX_BLKPAG_AP_RO : LX_S2_BLKPAG_S2AP_RO;
+	const pt_entry_t lx_ap_rw = is_stage1_p ? LX_BLKPAG_AP_RW : LX_S2_BLKPAG_S2AP_RW;
+	const pt_entry_t lx_xn = is_stage1_p ? (LX_BLKPAG_UXN | LX_BLKPAG_PXN) : LX_S2_BLKPAG_XN_XN;
+
 	pt_entry_t npte = pa
 	    | LX_VALID
 #ifdef MULTIPROCESSOR
 	    | LX_BLKPAG_SH_IS
 #endif
 	    | L3_TYPE_PAG
-	    | LX_BLKPAG_UXN | LX_BLKPAG_PXN
+	    | lx_xn
+	    | (is_stage1_p ? 0 : LX_BLKPAG_OS_STAGE2)
 	;
 
 	const bool writeable_p = (prot & VM_PROT_WRITE) != 0;
@@ -572,8 +625,8 @@ pte_make_enter(paddr_t pa, const struct vm_page_md *mdpg, vm_prot_t prot,
 
 	npte |= writeable_p && cpu_has_hw_mod_p() ? LX_BLKPAG_DBM : 0;
 	npte |= mod_tracking_p ?
-	    (LX_BLKPAG_AP_RO | mod_tracking_mask) :
-	    (((prot) & (VM_PROT_READ | VM_PROT_WRITE)) == VM_PROT_READ ? LX_BLKPAG_AP_RO : LX_BLKPAG_AP_RW);
+	    (lx_ap_ro | mod_tracking_mask) :
+	    (((prot) & (VM_PROT_READ | VM_PROT_WRITE)) == VM_PROT_READ ? lx_ap_ro : lx_ap_rw);
 
 	/*
 	 * Don't mark the PTE as AF when doing reference emulation to ensure
@@ -581,8 +634,12 @@ pte_make_enter(paddr_t pa, const struct vm_page_md *mdpg, vm_prot_t prot,
 	 */
 	npte |= ref_tracking_p ? 0 : LX_BLKPAG_AF;
 
-	if (prot & VM_PROT_EXECUTE)
-		npte &= (is_kernel_pmap_p ? ~LX_BLKPAG_PXN : ~LX_BLKPAG_UXN);
+	if (prot & VM_PROT_EXECUTE) {
+		if (is_stage1_p)
+			npte &= ~(is_kernel_pmap_p ? LX_BLKPAG_PXN : LX_BLKPAG_UXN);
+		else
+			npte &= ~LX_S2_BLKPAG_XN;
+	}
 
 	npte &= ~LX_BLKPAG_ATTR_MASK;
 	npte |= pte_memattr(flags);
@@ -590,7 +647,7 @@ pte_make_enter(paddr_t pa, const struct vm_page_md *mdpg, vm_prot_t prot,
 	/*
 	 * Make sure userland mappings get the right permissions
 	 */
-	if (!is_kernel_pmap_p) {
+	if (is_stage1_p && !is_kernel_pmap_p) {
 		npte |= LX_BLKPAG_NG | LX_BLKPAG_APUSER;
 	}
 

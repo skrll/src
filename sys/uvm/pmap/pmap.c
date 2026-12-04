@@ -115,6 +115,7 @@ __KERNEL_RCSID(0, "$NetBSD: pmap.c,v 1.109 2026/12/05 14:29:03 skrll Exp $");
 
 #include <uvm/uvm.h>
 #include <uvm/uvm_physseg.h>
+#include <uvm/pmap/pmap.h>
 #include <uvm/pmap/pmap_pvt.h>
 
 #if defined(MULTIPROCESSOR) && defined(PMAP_VIRTUAL_CACHE_ALIASES) \
@@ -197,6 +198,8 @@ PMAP_COUNTER(clear_modify, "clear_modifies");
 PMAP_COUNTER(clear_reference, "clear_references");
 PMAP_COUNTER(protect, "protects");
 PMAP_COUNTER(page_protect, "page_protects");
+
+PMAP_COUNTER(stage2_mappings, "stage2 mappings");
 
 #define PMAP_ASID_RESERVED 0
 CTASSERT(PMAP_ASID_RESERVED == 0);
@@ -1461,6 +1464,14 @@ pmap_enter(pmap_t pmap, vaddr_t va, paddr_t pa, vm_prot_t prot, u_int flags)
 #else
 	const bool is_efirt_pmap_p = false;
 #endif
+#if NNVMM > 0
+	const bool is_stage2_p = pmap->pm_stage2;
+	const bool is_stage1_p = !is_stage2_p;
+#else
+	const bool is_stage2_p = false;
+	const bool is_stage1_p = true;
+#endif
+
 	u_int update_flags = (flags & VM_PROT_ALL) != 0 ? PMAP_TLB_INSERT : 0;
 #ifdef UVMHIST
 	struct kern_history * const histp =
@@ -1470,7 +1481,8 @@ pmap_enter(pmap_t pmap, vaddr_t va, paddr_t pa, vm_prot_t prot, u_int flags)
 	UVMHIST_FUNC(__func__);
 	UVMHIST_CALLARGS(*histp, "(pmap=%#jx, va=%#jx, pa=%#jx",
 	    (uintptr_t)pmap, va, pa, 0);
-	UVMHIST_LOG(*histp, "prot=%#jx flags=%#jx)", prot, flags, 0, 0);
+	UVMHIST_LOG(*histp, "prot=%#jx flags=%#jx stage=%d)", prot, flags,
+	    pmap->pm_stage2 ? 2 : 1, 0);
 
 	const bool good_color = PMAP_PAGE_COLOROK_P(pa, va);
 	if (is_kernel_pmap_p) {
@@ -1530,6 +1542,11 @@ pmap_enter(pmap_t pmap, vaddr_t va, paddr_t pa, vm_prot_t prot, u_int flags)
 		PMAP_COUNT(unmanaged_mappings);
 	}
 
+	if (is_stage2_p) {
+		PMAP_COUNT(stage2_mappings);
+		flags |= PMAP_G2H;
+	}
+
 	KASSERTMSG(mdpg == NULL || mdpp == NULL || is_efirt_pmap_p,
 	    "mdpg %p mdpp %p efirt %s", mdpg, mdpp,
 	    is_efirt_pmap_p ? "true" : "false");
@@ -1587,7 +1604,10 @@ pmap_enter(pmap_t pmap, vaddr_t va, paddr_t pa, vm_prot_t prot, u_int flags)
 
 	pmap_tlb_miss_lock_enter();
 	pte_set(ptep, npte);
-	pmap_tlb_update_addr(pmap, va, npte, update_flags);
+	if (is_stage1_p)
+		pmap_tlb_update_addr(pmap, va, npte, update_flags);
+	else
+		pmap_tlb_invalidate_g2h(pmap, va /*, npte*/);
 	pmap_tlb_miss_lock_exit();
 	kpreempt_enable();
 

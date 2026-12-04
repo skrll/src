@@ -163,6 +163,14 @@ pmap_fault_fixup(pmap_t pm, vaddr_t va, vm_prot_t ftype, bool user)
 		goto done;
 	}
 
+#if NNVMM > 0
+	const bool is_stage1_p = (opte & LX_BLKPAG_OS_STAGE2) == 0;
+#else
+	const bool is_stage1_p = true;
+#endif
+	const pt_entry_t lx_ap_mask = is_stage1_p ? LX_BLKPAG_AP : LX_S2_BLKPAG_S2AP;
+	const pt_entry_t lx_ap_ro = is_stage1_p ? LX_BLKPAG_AP_RO : LX_S2_BLKPAG_S2AP_RO;
+	const pt_entry_t lx_ap_rw = is_stage1_p ? LX_BLKPAG_AP_RW : LX_S2_BLKPAG_S2AP_RW;
 	const paddr_t pa = l3pte_pa(opte);
 	struct vm_page * const pg = PHYS_TO_VM_PAGE(pa);
 	if (pg == NULL) {
@@ -186,19 +194,23 @@ pmap_fault_fixup(pmap_t pm, vaddr_t va, vm_prot_t ftype, bool user)
 		 * and OS_MODEMUL indicates it's been modified.
 		 */
 		const pt_entry_t npte =
-		    (opte & ~LX_BLKPAG_AP) |
+		    (opte & ~lx_ap_mask) |
 		    LX_BLKPAG_AF |
-		    LX_BLKPAG_AP_RW;
+		    lx_ap_rw;
 		atomic_swap_64(ptep, npte);
 		// tlb_invalidate_addr does dsb(ishst)
-		tlb_invalidate_addr(va, pai->pai_asid);
+		if (is_stage1_p) {
+			tlb_invalidate_addr(va, pai->pai_asid);
+		} else {
+			pmap_tlb_invalidate_g2h(pm, va);
+		}
 		fixed = true;
 
 		PMAP_COUNT(fixup_modified);
 
 		UVMHIST_LOG(pmaphist, " <-- done (mod emul: changed pte "
 		    "from %#jx to %#jx)", opte, npte, 0, 0);
-	} else if ((ftype & VM_PROT_READ) && (opte & LX_BLKPAG_AP) == LX_BLKPAG_AP_RO) {
+	} else if ((ftype & VM_PROT_READ) && (opte & lx_ap_mask) == lx_ap_ro) {
 		/*
 		 * This looks like a good candidate for "page referenced"
 		 * emulation.
@@ -214,7 +226,11 @@ pmap_fault_fixup(pmap_t pm, vaddr_t va, vm_prot_t ftype, bool user)
 		const pt_entry_t npte = opte | LX_BLKPAG_AF;
 		atomic_swap_64(ptep, npte);
 		// tlb_invalidate_addr does dsb(ishst)
-		tlb_invalidate_addr(va, pai->pai_asid);
+		if (is_stage1_p) {
+			tlb_invalidate_addr(va, pai->pai_asid);
+		} else {
+			pmap_tlb_invalidate_g2h(pm, va);
+		}
 		fixed = true;
 
 		PMAP_COUNT(fixup_referenced);
@@ -614,7 +630,10 @@ pmap_md_page_syncicache(struct vm_page_md *mdpg, const kcpuset_t *onproc)
 	struct vm_page * const pg = VM_MD_TO_PAGE(mdpg);
 	const paddr_t pa = VM_PAGE_TO_PHYS(pg);
 	const vaddr_t kva = pmap_md_direct_map_paddr(pa);
-	cpu_icache_sync_range(kva, PAGE_SIZE);
+
+	// cpu_icache_sync_range(kva, PAGE_SIZE);
+	// NVMM seems to require this... no idea why at this point
+	cpu_icache_sync_all();
 }
 
 
