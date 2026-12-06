@@ -82,7 +82,11 @@ pmap_md_tlb_asid_max(void)
 
 #define KERNEL_PID		0	/* The kernel uses ASID 0 */
 
-/* memory attributes are configured MAIR_EL1 in locore */
+/*
+ * memory attributes are configured via
+ * - MAIR_EL1 in locore.S, and
+ * - MAIR_EL2 in nvmm_aarch64_el2.c
+ */
 #define LX_BLKPAG_ATTR_NORMAL_WB	__SHIFTIN(0, LX_BLKPAG_ATTR_INDX)
 #define LX_BLKPAG_ATTR_NORMAL_NC	__SHIFTIN(1, LX_BLKPAG_ATTR_INDX)
 #define LX_BLKPAG_ATTR_NORMAL_WT	__SHIFTIN(2, LX_BLKPAG_ATTR_INDX)
