@@ -33,6 +33,7 @@
 #include "opt_efi.h"
 #include "opt_multiprocessor.h"
 #include "opt_uvmhist.h"
+#include "nvmm.h"
 
 #define __PMAP_PRIVATE
 
@@ -51,6 +52,12 @@ __KERNEL_RCSID(0, "$NetBSD: pmap_machdep.c,v 1.18 2026/06/13 12:12:47 skrll Exp 
 #include <uvm/pmap/pmap_pvt.h>
 
 #include <aarch64/cpufunc.h>
+
+#if NNVMM > 0
+#include <dev/nvmm/nvmm.h>
+#include <dev/nvmm/aarch64/nvmm_aarch64.h>
+#include <dev/nvmm/aarch64/nvmm_aarch64_internal.h>
+#endif
 
 #include <arm/locore.h>
 
@@ -80,6 +87,20 @@ vtophys(vaddr_t va)
 	if (pmap_extract(pmap_kernel(), va, &pa) == false)
 		return 0;
 	return pa;
+}
+
+//void pmap_md_tlb_invalidate_g2h(struct pmap *pmap, vaddr_t va);
+void
+pmap_tlb_invalidate_g2h(struct pmap *pmap, vaddr_t va)
+{
+#if NNVMM > 0
+	extern int e2h_enabled;
+
+	if (__predict_true(e2h_enabled)) {
+		nvmm_aarch64_maintain_ipa(pmap->pm_nvmm,
+		    NVMM_AARCH64_MAINTAIN_OP_TLBI, trunc_page(va), 0);
+	}
+#endif
 }
 
 bool
