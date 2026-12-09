@@ -766,6 +766,11 @@ pmap_pdetab_release(pmap_t pmap, pmap_pdetab_t **ptb_p, bool free_ptb,
 	UVMHIST_LOG(pmapxtabhist, " va=%#jx vinc=%#jx",
 	    (uintptr_t)va, (uintptr_t)vinc, 0, 0);
 
+	if (pmap->pm_stage2) {
+		printf("pm %#jx ptb_p %#jx ptb %#jx free %d va=%#jx vinc=%#jx\n",
+		    (uintptr_t)pmap, (uintptr_t)ptb_p, (uintptr_t)ptb, free_ptb,
+		    (uintptr_t)va, (uintptr_t)vinc);
+	}
 	for (size_t i = (va / vinc) & pdetab_mask;
 	    i < PMAP_PDETABSIZE;
 	    i++, va += vinc) {
@@ -778,6 +783,12 @@ pmap_pdetab_release(pmap_t pmap, pmap_pdetab_t **ptb_p, bool free_ptb,
 				    " va %#jx ptp->pde_pde[%jd] (*%#jx) = %#jx "
 				    "recursing", va, i, &ptb->pde_pde[i],
 				    ptb->pde_pde[i]);
+
+				if (pmap->pm_stage2) {
+					printf(" va %#jx ptp->pde_pde[%zu] (*%p) = %#jx "
+					    "recursing\n", va, i, &ptb->pde_pde[i], ptb->pde_pde[i]);
+				}
+
 				pmap_pdetab_release(pmap, &nptb, true,
 				    va, vinc / NPDEPG);
 				ptb->pde_pde[i] = pte_invalid_pde();
@@ -809,13 +820,21 @@ pmap_pdetab_release(pmap_t pmap, pmap_pdetab_t **ptb_p, bool free_ptb,
 		paddr_t pa;
 		pmap_extract(pmap_kernel(), kva, &pa);
 
+		printf("pm %p checking  kva %#018"PRIxVADDR " pa %#018"PRIxPADDR "\n",
+                            pmap, va, pa);
+
 		if (pmap_is_external_pd_p(pmap, pa)) {
+			printf("pm %p ignoring  kva %#018"PRIxVADDR " pa %#018"PRIxPADDR "\n",
+			    pmap, va, pa);
 			free_ptb = false;
 			*ptb_p = NULL;
 		}
 
 	}
 	if (free_ptb) {
+		if (pmap->pm_stage2) {
+			printf("pm %p detaching kva %#018"PRIxVADDR "\n", pmap, kva);
+		}
 		UVMHIST_LOG(pmapxtabhist, " ptbp %#jx ptb %#jx",
 		    (uintptr_t)ptb_p, (uintptr_t)ptb, 0, 0);
 		UVMHIST_LOG(pmapxtabhist, "about to detach",  0, 0, 0, 0);

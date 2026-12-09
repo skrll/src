@@ -97,8 +97,13 @@ pmap_tlb_invalidate_g2h(struct pmap *pmap, vaddr_t va)
 	extern int e2h_enabled;
 
 	if (__predict_true(e2h_enabled)) {
+		printf("%s: pm %p va %#"PRIxVADDR" invalidate (%p)!\n",
+		    __func__, pmap, va, pmap->pm_nvmm);
 		nvmm_aarch64_maintain_ipa(pmap->pm_nvmm,
 		    NVMM_AARCH64_MAINTAIN_OP_TLBI, trunc_page(va), 0);
+	} else {
+		printf("%s: pm %p va %#"PRIxVADDR" FIX!\n",
+		    __func__, pmap, va);
 	}
 #endif
 }
@@ -152,6 +157,10 @@ pmap_extract_coherency(pmap_t pm, vaddr_t va, paddr_t *pap, bool *coherentp)
 	return true;
 }
 
+
+void uartuartprintf(const char * restrict fmt, ...);
+
+
 bool
 pmap_fault_fixup(pmap_t pm, vaddr_t va, vm_prot_t ftype, bool user)
 {
@@ -170,10 +179,18 @@ pmap_fault_fixup(pmap_t pm, vaddr_t va, vm_prot_t ftype, bool user)
 	    (uintptr_t)cpu_tlb_info(curcpu()),
 	    (uintptr_t)pai, (uintptr_t)pai->pai_asid, 0);
 
+	if (pm->pm_stage2) {
+		uartprintf("%s: pm %p va %#"PRIxVADDR" ftype %#x user %d\n",
+		    __func__, pm, va, ftype, user);
+	}
+
 	bool fixed = false;
 	pt_entry_t * const ptep = pmap_pte_lookup(pm, va);
 	if (ptep == NULL) {
 		UVMHIST_LOG(pmaphist, "... no ptep", 0, 0, 0, 0);
+		if (pm->pm_stage2)
+			uartprintf("%s: ... no ptep for pm %p va %#"PRIxVADDR"\n",
+			    __func__, pm, va);
 		goto done;
 	}
 
@@ -181,6 +198,9 @@ pmap_fault_fixup(pmap_t pm, vaddr_t va, vm_prot_t ftype, bool user)
 	if (!l3pte_valid(opte)) {
 		UVMHIST_LOG(pmaphist, "invalid pte: %016llx: va=%016lx",
 		    opte, va, 0, 0);
+		if (pm->pm_stage2)
+			uartprintf("%s: invalid pte %#"PRIxPTE" for pm %p va %#"PRIxVADDR"\n",
+			    __func__, opte, pm, va);
 		goto done;
 	}
 
@@ -196,10 +216,17 @@ pmap_fault_fixup(pmap_t pm, vaddr_t va, vm_prot_t ftype, bool user)
 	struct vm_page * const pg = PHYS_TO_VM_PAGE(pa);
 	if (pg == NULL) {
 		UVMHIST_LOG(pmaphist, "pg not found: va=%016lx", va, 0, 0, 0);
+		if (pm->pm_stage2)
+			uartprintf("%s: pg not found for pm %p va %#"PRIxVADDR" pa %#"PRIxPADDR"\n",
+			    __func__, pm, va, pa);
 		goto done;
 	}
 
 	struct vm_page_md * const mdpg = VM_PAGE_TO_MD(pg);
+	if (pm->pm_stage2) {
+		uartprintf("%s: pm %p va %#"PRIxVADDR" pa %#"PRIxPADDR" pg %p mdpg %p pv_pmap %p\n",
+		    __func__, pm, va, pa, pg, mdpg, mdpg->mdpg_first.pv_pmap);
+	}
 	UVMHIST_LOG(pmaphist, " pg=%#jx, opte=%#jx, ptep=%#jx", (uintptr_t)pg,
 	    opte, (uintptr_t)ptep, 0);
 
@@ -644,6 +671,7 @@ pmap_md_page_syncicache(struct vm_page_md *mdpg, const kcpuset_t *onproc)
 {
 	UVMHIST_FUNC(__func__); UVMHIST_CALLED(pmaphist);
 
+	// XXX NH stage2?!?
 	/*
 	 * This handles the PIPT case where we can use the direct map
 	 * to sync the icache without worrying about aliasing.
@@ -652,8 +680,12 @@ pmap_md_page_syncicache(struct vm_page_md *mdpg, const kcpuset_t *onproc)
 	const paddr_t pa = VM_PAGE_TO_PHYS(pg);
 	const vaddr_t kva = pmap_md_direct_map_paddr(pa);
 
+        if (mdpg->mdpg_attrs & VM_PAGEMD_DEBUG)
+                printf("%s: pa %"PRIxPADDR" kva %#"PRIxVADDR"\n", __func__, pa, kva);
+
 	// cpu_icache_sync_range(kva, PAGE_SIZE);
 	// NVMM seems to require this... no idea why at this point
+
 	cpu_icache_sync_all();
 }
 

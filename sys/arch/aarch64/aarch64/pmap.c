@@ -1520,6 +1520,9 @@ pmap_protect(struct pmap *pm, vaddr_t sva, vaddr_t eva, vm_prot_t prot)
 				nvmm_aarch64_maintain_ipa(pm->pm_nvmm,
 				    NVMM_AARCH64_MAINTAIN_OP_TLBI, va, 0);
 			}
+	                printf("%s: va %#018"PRIxVADDR " pa %#018"PRIxPADDR " pte %#018"PRIxPTE "\n",
+			    __func__, va, lxpde_pa(pte), pte);
+
 		} else
 #endif
 		{
@@ -2256,6 +2259,9 @@ _pmap_enter(struct pmap *pm, vaddr_t va, paddr_t pa, vm_prot_t prot,
 			nvmm_aarch64_maintain_ipa(pm->pm_nvmm,
 			    NVMM_AARCH64_MAINTAIN_OP_TLBI, va, 0);
 		}
+                printf("%s: va %#018"PRIxVADDR " pa %#018"PRIxPADDR " pte %#018"PRIxPTE "\n",
+		    __func__, va, pa, pte);
+
 	} else
 #endif
 	{
@@ -2669,6 +2675,9 @@ pmap_fault_fixup(struct pmap *pm, vaddr_t va, vm_prot_t accessprot, bool user)
 	UVMHIST_CALLARGS(pmaphist, "pm=%p, va=%016lx, accessprot=%08x",
 	    pm, va, accessprot, 0);
 
+	if (pm->pm_stage2) {
+		uartprintf("%s: pm %p SHOULDN'T BE HERE\n", __func__, pm);
+	}
 #if 0
 	KASSERT_PM_ADDR(pm, va);
 #else
