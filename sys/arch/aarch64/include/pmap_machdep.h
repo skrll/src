@@ -32,6 +32,8 @@
 #ifndef	_AARCH64_PMAP_MACHDEP_H_
 #define	_AARCH64_PMAP_MACHDEP_H_
 
+#include "nvmm.h"
+
 #include <arm/cpufunc.h>
 
 #define	PMAP_HWPAGEWALKER		1
@@ -162,6 +164,43 @@ pmap_l0pa(struct pmap *pm)
 
 #if defined(__PMAP_PRIVATE)
 
+static inline bool
+pmap_has_external_pdes_p(struct pmap *pm)
+{
+#if NNVMM > 0
+	if (pm->pm_stage2) {
+		return true;
+	}
+#endif
+	return false;
+}
+
+static inline bool
+pmap_is_s2tt_page_p(struct pmap *pm, paddr_t pa)
+{
+
+#if NNVMM > 0
+	KASSERT((pa & PAGE_MASK) == 0);
+	/* concatenated table for stage2 must be ignored */
+	if (pm->pm_stage2) {
+		const psize_t sz = PAGE_SIZE * pm->pm_st2_concatenate_num;
+		const paddr_t spa = pm->pm_st2_table_pa;
+		const paddr_t epa = spa + sz;
+
+		if (spa <= pa && pa < epa)
+			return true;
+	}
+#endif
+	return false;
+}
+
+static inline bool
+pmap_is_external_pd_p(struct pmap *pm, paddr_t pa)
+{
+
+	return pmap_is_s2tt_page_p(pm, pa);
+}
+
 #include <uvm/uvm_physseg.h>
 struct vm_page_md;
 
@@ -173,6 +212,7 @@ void	pmap_md_vca_clean(struct vm_page_md *, int);
 void	pmap_md_vca_remove(struct vm_page_md *, vaddr_t, bool, bool);
 bool	pmap_md_ok_to_steal_p(const uvm_physseg_t, size_t);
 
+void	pmap_tlb_invalidate_g2h(struct pmap *, vaddr_t);
 
 #ifdef MULTIPROCESSOR
 #define	PMAP_NO_PV_UNCACHED
@@ -235,7 +275,6 @@ static inline void
 pmap_md_clean_page(struct vm_page_md *md, bool is_src)
 {
 }
-
 
 static inline bool
 pte_modified_p(pt_entry_t pte)

@@ -73,6 +73,7 @@
 
 #ifdef _KERNEL_OPT
 #include "opt_efi.h"
+#include "nvmm.h"
 #endif
 
 #ifndef	_UVM_PMAP_PMAP_H_
@@ -354,4 +355,15 @@ struct pmap *
 #endif
 
 #endif	/* _KERNEL */
+
+#if NNVMM > 1
+static inline void
+pmap_tlb_invalidate_g2h(pmap_t pm, vaddr_t va)
+{
+        KASSERT(kpreempt_disabled());
+
+        pmap_md_tlb_invalidate_g2h(pm, va);
+}
+#endif
+
 #endif	/* _UVM_PMAP_PMAP_H_ */

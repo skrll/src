@@ -804,10 +804,20 @@ pmap_pdetab_release(pmap_t pmap, pmap_pdetab_t **ptb_p, bool free_ptb,
 		pmap_ptpage_free(pmap, ppg, __func__);
 	}
 
+	const vaddr_t kva = (vaddr_t)ptb;
+	if (pmap_has_external_pdes_p(pmap)) {
+		paddr_t pa;
+		pmap_extract(pmap_kernel(), kva, &pa);
+
+		if (pmap_is_external_pd_p(pmap, pa)) {
+			free_ptb = false;
+			*ptb_p = NULL;
+		}
+
+	}
 	if (free_ptb) {
 		UVMHIST_LOG(pmapxtabhist, " ptbp %#jx ptb %#jx",
 		    (uintptr_t)ptb_p, (uintptr_t)ptb, 0, 0);
-		const vaddr_t kva = (vaddr_t)ptb;
 		UVMHIST_LOG(pmapxtabhist, "about to detach",  0, 0, 0, 0);
 		pmap_page_detach(pmap, &pmap->pm_pdetab_list, kva);
 		pmap_pdetab_free(ptb);
