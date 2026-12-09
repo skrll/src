@@ -494,6 +494,9 @@ pmap_page_syncicache(struct vm_page *pg)
 		UVMHIST_LOG(pmaphist, "no mappings", 0, 0, 0, 0);
 	}
 
+	if (mdpg->mdpg_attrs & VM_PAGEMD_DEBUG)
+		printf("%s: pg %p onproc %s\n", __func__, pg, onproc ? "yes" : "no");
+
 	pmap_pvlist_check(mdpg);
 	VM_PAGEMD_PVLIST_UNLOCK(mdpg);
 	kpreempt_disable();
@@ -1606,10 +1609,20 @@ pmap_enter(pmap_t pmap, vaddr_t va, paddr_t pa, vm_prot_t prot, u_int flags)
 	pte_set(ptep, npte);
 	if (is_stage1_p)
 		pmap_tlb_update_addr(pmap, va, npte, update_flags);
-	else
+	else {
 		pmap_tlb_invalidate_g2h(pmap, va /*, npte*/);
+		printf("%s: invalidate va %#018"PRIxVADDR " pa %#018"PRIxPADDR " pte %#018"PRIxPTE "\n",
+		    __func__, va, pa, npte);
+	}
 	pmap_tlb_miss_lock_exit();
 	kpreempt_enable();
+
+	if (is_stage2_p) {
+		void db_dump_l0table(bool countmode, pd_entry_t *pdp, vaddr_t va_base,
+		    void (*pr)(const char *, ...) __printflike(1, 2));
+
+		db_dump_l0table(false, pmap_l0table(pmap), 0, printf);
+	}
 
 	if (pg != NULL && (prot == (VM_PROT_READ | VM_PROT_EXECUTE))) {
 		KASSERT(mdpg != NULL);
@@ -1619,16 +1632,28 @@ pmap_enter(pmap_t pmap, vaddr_t va, paddr_t pa, vm_prot_t prot, u_int flags)
 				UVMHIST_LOG(*histp, "va=%#jx pg %#jx: "
 				    "immediate syncicache",
 				    va, (uintptr_t)pg, 0, 0);
+				if (pmap->pm_stage2) {
+					printf("%s: stage2 icache mapping va %#018"PRIxVADDR" pa %#018"PRIxPADDR" pte %#018"PRIxPTE"\n",
+					    __func__, va, pa, npte);
+				}
 				pmap_page_syncicache(pg);
 				pmap_page_set_attributes(mdpg,
 				    VM_PAGEMD_EXECPAGE);
 				PMAP_COUNT(exec_synced_mappings);
 			} else {
+				if (pmap->pm_stage2) {
+					printf("%s: stage2 icache deferred for mapping va %#018"PRIxVADDR" pa %#018"PRIxPADDR" pte %#018"PRIxPTE"\n",
+					    __func__, va, pa, npte);
+				}
 				UVMHIST_LOG(*histp, "va=%#jx pg %#jx: defer "
 				    "syncicache: pte %#jx",
 				    va, (uintptr_t)pg, npte, 0);
 			}
 		} else {
+			if (pmap->pm_stage2) {
+				printf("%s: stage2 icache mapping va %#018"PRIxVADDR" pa %#018"PRIxPADDR" pte %#018"PRIxPTE"\n",
+				    __func__, va, pa, npte);
+			}
 			UVMHIST_LOG(*histp,
 			    "va=%#jx pg %#jx: no syncicache, cached %jd",
 			    va, (uintptr_t)pg, pte_cached_p(npte), 0);
@@ -1637,11 +1662,23 @@ pmap_enter(pmap_t pmap, vaddr_t va, paddr_t pa, vm_prot_t prot, u_int flags)
 		KASSERT(mdpg != NULL);
 		KASSERT(prot & VM_PROT_WRITE);
 		PMAP_COUNT(exec_mappings);
+		if (pmap->pm_stage2) {
+			printf("%s: stage2 immediate syncicache (writeable) va %#018"PRIxVADDR" pa %#018"PRIxPADDR" pte %#018"PRIxPTE"\n",
+			    __func__, va, pa, npte);
+		}
+		if (pmap->pm_stage2)
+			pmap_page_set_attributes(mdpg, VM_PAGEMD_DEBUG);
 		pmap_page_syncicache(pg);
 		pmap_page_set_attributes(mdpg, VM_PAGEMD_EXECPAGE);
+		pmap_page_clear_attributes(mdpg, VM_PAGEMD_DEBUG);
 		UVMHIST_LOG(*histp,
 		    "va=%#jx pg %#jx: immediate syncicache (writeable)",
 		    va, (uintptr_t)pg, 0, 0);
+	} else if (prot & VM_PROT_EXECUTE) {
+		if (pmap->pm_stage2) {
+			printf("%s: stage2 no syncicache (unmanaged) va %#018"PRIxVADDR" pa %#018"PRIxPADDR" pte %#018"PRIxPTE"\n",
+			    __func__, va, pa, npte);
+		}
 	}
 
 	UVMHIST_LOG(*histp, " <-- 0 (OK)", 0, 0, 0, 0);
