@@ -273,20 +273,10 @@ vcpu_context_dump(struct trapframe *tf, const struct nvmm_aarch64_state *state,
 	    is_enter, hcr, state->sprs[NVMM_AARCH64_SPR_ELR_EL2],
 	    state->sprs[NVMM_AARCH64_SPR_SPSR_EL2]);
 
-#if 0
-	uartprintf("%s: is_enter %d hcr %016"PRIx64" elr_el2 %016"PRIx64" spsr_el2 %016"PRIx64"\n",
-	    __func__, is_enter, hcr, state->sprs[NVMM_AARCH64_SPR_ELR_EL2],
-	    state->sprs[NVMM_AARCH64_SPR_SPSR_EL2]);
-#endif
-	if (!is_enter) {
-#if 0
-		uartprintf("%s: esr_el2 %016"PRIx64" far_el2 %016"PRIx64" hpfar %016"PRIx64"\n",
-		    __func__, tf->tf_esr, tf->tf_far, reg_hpfar_el2_read());
-#endif
+	if (!is_enter)
 		NVMMHIST_LOGN(nvmmdebug, 20,
 		    "esr_el2 %#18jx far_el2 %#18jx hpfar %#18lx",
 		    tf->tf_esr, tf->tf_far, reg_hpfar_el2_read(), 0);
-	}
 
 	NVMMHIST_LOGM(nvmmdebug, NVMMHIST_CTXDUMP_X0,
 	    " x0 = %#18jx  "

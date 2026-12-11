@@ -59,8 +59,6 @@ __KERNEL_RCSID(0, "$NetBSD: db_interface.c,v 1.25 2026/05/30 06:30:14 skrll Exp 
 
 #include <dev/cons.h>
 
-#include "nvmm.h"
-
 db_regs_t ddb_regs;
 
 static bool
@@ -355,7 +353,7 @@ db_pte_print(pt_entry_t pte, int level,
 
 	pr(" %s", (pte & LX_VALID) ? "VALID" : "**INVALID**");
 
-#if NNVMM > 0
+#ifdef lxpde_stage2
 	if (lxpde_stage2(pte))
 		stage2 = true;
 #endif
@@ -692,9 +690,7 @@ dump_ln_table(bool countmode, pd_entry_t *pdp, int level, int lnindex,
 		    level - 1, lnindex, n, level);
 }
 
-void db_dump_l0table(bool countmode, pd_entry_t *pdp, vaddr_t va_base,
-    void (*pr)(const char *, ...) __printflike(1, 2));
-void
+static void
 db_dump_l0table(bool countmode, pd_entry_t *pdp, vaddr_t va_base,
     void (*pr)(const char *, ...) __printflike(1, 2))
 {

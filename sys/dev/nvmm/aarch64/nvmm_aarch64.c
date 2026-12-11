@@ -504,13 +504,10 @@ nvmm_aarch64_machine_create(struct nvmm_machine *mach)
 		 * create L0->L1 table entry for pmap. The hardware MMU starts
 		 * the lookup from the concatenated L1 table.
 		 */
-		printf("%s: pm %p pm_pdetab %p\n", __func__, pm, pm->pm_pdetab);
 		for (int i = 0; i < pm->pm_st2_concatenate_num; i++) {
 			pm->pm_l0table[i] =
 			    (pm->pm_st2_table_pa + i * PAGE_SIZE) |
 			    LX_TYPE_TBL | LX_VALID | LX_BLKPAG_OS_STAGE2;
-			printf("%s:  pm->pm_l0table[%d] (%p) = %#018"PRIxPTE "\n",
-			    __func__, i, &pm->pm_l0table[i], pm->pm_l0table[i]);
 		}
 	}
 
@@ -526,9 +523,6 @@ nvmm_aarch64_machine_create(struct nvmm_machine *mach)
 	machdata->vttbr_el2 =
 	    __SHIFTIN(AARCH64_VMID(mach), VTTBR_VIMD) |
 	    __SHIFTIN(mach->vm->vm_map.pmap->pm_st2_table_pa, VTTBR_BADDR);
-
-	printf("%s: machid=%d, vttbr_el2=%#018"PRIx64" st2_table_pa=%#"PRIxPADDR"\n",
-	    __func__, mach->machid, machdata->vttbr_el2, pm->pm_st2_table_pa);
 }
 
 static void
@@ -550,7 +544,6 @@ nvmm_aarch64_machine_configure(struct nvmm_machine *mach, uint64_t op,
 {
 	return 0;
 }
-
 
 static int
 nvmm_aarch64_vcpu_create(struct nvmm_machine *mach, struct nvmm_cpu *vcpu)
@@ -886,7 +879,7 @@ nvmm_aarch64_vcpu_run(struct nvmm_machine *mach, struct nvmm_cpu *vcpu,
     struct nvmm_vcpu_exit *exit)
 {
 	NVMMHIST_FUNC();
-	NVMMHIST_CALLARGSN(nvmmdebug, 15, "mach %#jx vcpu %#jx exit %#jx",
+	NVMMHIST_CALLARGSN(nvmmdebug, 20, "mach %#jx vcpu %#jx exit %#jx",
 	    (uintptr_t)mach, (uintptr_t)vcpu, (uintptr_t)exit, 0);
 
 	struct aarch64_cpudata * const cpudata = vcpu->cpudata;
@@ -899,7 +892,7 @@ nvmm_aarch64_vcpu_run(struct nvmm_machine *mach, struct nvmm_cpu *vcpu,
 
 	/* event commit */
 	if (vcpu->comm->event_commit) {
-		NVMMHIST_LOGN(nvmmdebug, 15, "event commit type %#jx (@ %#jx)",
+		NVMMHIST_LOGN(nvmmdebug, 20, "event commit type %#jx (@ %#jx)",
 		    vcpu->comm->event.type,
 		     (uintptr_t)&vcpu->comm->event_commit, 0, 0);
 	}
@@ -937,13 +930,13 @@ nvmm_aarch64_vcpu_run(struct nvmm_machine *mach, struct nvmm_cpu *vcpu,
 
 		/* If no reason to return to userland, keep rolling. */
 		if (nvmm_return_needed(vcpu, &cpudata->exit)) {
-			NVMMHIST_LOGN(nvmmdebug, 15, "<-- done (nvmm_return_needed)",
+			NVMMHIST_LOGN(nvmmdebug, 20, "<-- done (nvmm_return_needed)",
 			    0, 0, 0, 0);
 			break;
 		}
 
 		if (cpudata->exit.reason != NVMM_VCPU_EXIT_NONE) {
-			NVMMHIST_LOGN(nvmmdebug, 15, "<-- done (reason %jx)",
+			NVMMHIST_LOGN(nvmmdebug, 20, "<-- done (reason %jx)",
 			    cpudata->exit.reason, 0, 0, 0);
 			break;
 		}
