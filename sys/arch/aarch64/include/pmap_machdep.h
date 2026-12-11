@@ -187,9 +187,6 @@ pmap_is_s2tt_page_p(struct pmap *pm, paddr_t pa)
 		const paddr_t spa = pm->pm_st2_table_pa;
 		const paddr_t epa = spa + sz;
 
-		printf("pm %p pa %#018" PRIxPADDR " vs %#018"PRIxPADDR "-%#018"PRIxPADDR "\n",
-		    pm, pa, spa, epa);
-
 		if (spa <= pa && pa < epa)
 			return true;
 	}

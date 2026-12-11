@@ -75,7 +75,6 @@ typedef struct pv_entry {
 #ifdef PMAP_VIRTUAL_CACHE_ALIASES
 #define	VM_PAGEMD_UNCACHED	__BIT(5)	/* page is mapped uncached */
 #endif
-#define VM_PAGEMD_DEBUG		__BIT(6)
 
 #define	VM_PAGEMD_VMPAGE_P(mdpg)	(((mdpg)->mdpg_attrs & VM_PAGEMD_VMPAGE) != 0)
 #define	VM_PAGEMD_REFERENCED_P(mdpg)	(((mdpg)->mdpg_attrs & VM_PAGEMD_REFERENCED) != 0)
