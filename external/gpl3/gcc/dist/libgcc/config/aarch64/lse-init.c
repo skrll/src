@@ -31,7 +31,7 @@ _Bool __aarch64_have_lse_atomics
 
 /* Gate availability of __getauxval on glibc.  All AArch64-supporting glibc
    versions support it.  */
-#ifdef __gnu_linux__
+#if defined(__gnu_linux__) || defined(__NetBSD__)
 
 # define AT_HWCAP	16
 # define HWCAP_ATOMICS	(1 << 8)
@@ -47,4 +47,4 @@ init_have_lse_atomics (void)
   __aarch64_have_lse_atomics = (hwcap & HWCAP_ATOMICS) != 0;
 }
 
-#endif /* __gnu_linux__  */
+#endif /* defined(__gnu_linux__) || defined(__NetBSD__) */

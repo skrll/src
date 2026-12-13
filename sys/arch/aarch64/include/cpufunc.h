@@ -61,6 +61,7 @@ bool aarch64_earlydevice_va_p(void);
 void aarch64_getcacheinfo(struct cpu_info *);
 void aarch64_parsecacheinfo(struct cpu_info *);
 void aarch64_printcacheinfo(device_t, struct cpu_info *);
+void aarch64_get_hwcap(uint64_t [3]);
 
 void aarch64_dcache_wbinv_all(void);
 void aarch64_dcache_inv_all(void);

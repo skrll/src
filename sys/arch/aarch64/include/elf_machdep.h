@@ -248,6 +248,7 @@
 #ifdef _KERNEL
 #ifdef ELFSIZE
 #define	ELF_MD_PROBE_FUNC	ELFNAME2(aarch64_netbsd,probe)
+#define	ELF_MD_POPULATE_AUXV	ELFNAME2(aarch64_netbsd,populate_auxv)
 #endif
 
 struct exec_package;
@@ -256,6 +257,9 @@ int aarch64_netbsd_elf64_probe(struct lwp *, struct exec_package *, void *,
 	char *, vaddr_t *);
 int aarch64_netbsd_elf32_probe(struct lwp *, struct exec_package *, void *,
 	char *, vaddr_t *);
+
+int aarch64_netbsd_elf64_populate_auxv(struct lwp *, void *, size_t);
+int aarch64_netbsd_elf32_populate_auxv(struct lwp *, void *, size_t);
 #endif
 
 #elif defined(__arm__)

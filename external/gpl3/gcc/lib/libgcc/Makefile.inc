@@ -231,7 +231,6 @@ ${LSE_NAMES:=.go}: ${LSE_SRC} Makefile
 	${COMPILE.S} ${DEBUGFLAGS} ${CPPFLAGS.${.TARGET:T:.go=}} -o ${.TARGET} \
 		${LSE_SRC}
 
-# lse-init.c currently compiles to nothing for us
 G_LIB2ADD+=	${GNUHOSTDIST}/libgcc/config/aarch64/lse-init.c
 
 .endif # } arm64

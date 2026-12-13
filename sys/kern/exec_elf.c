@@ -84,6 +84,11 @@ __KERNEL_RCSID(1, "$NetBSD: exec_elf.c,v 1.110 2026/12/12 14:52:06 alnsn Exp $")
 
 #include <machine/reg.h>
 
+#if defined(__aarch64__) && ELFSIZE == 64
+#include <aarch64/cpufunc.h>
+#include <aarch64/hwcap.h>
+#endif
+
 #include <compat/common/compat_util.h>
 
 #include <uvm/uvm_param.h>
@@ -156,13 +161,12 @@ int
 elf_populate_auxv(struct lwp *l, struct exec_package *pack, char **stackp)
 {
 	size_t len, vlen;
-	AuxInfo ai[ELF_AUX_ENTRIES], *a, *execname;
+	AuxInfo ai[ELF_AUX_ENTRIES];
+	AuxInfo *a = ai;
+	AuxInfo *execname = NULL;
 	struct elf_args *ap;
 	char *path = l->l_proc->p_path;
 	int error;
-
-	execname = NULL;
-	a = ai;
 
 	memset(ai, 0, sizeof(ai));
 
@@ -233,6 +237,11 @@ elf_populate_auxv(struct lwp *l, struct exec_package *pack, char **stackp)
 			a->a_type = AT_SUN_EXECNAME;
 			a++;
 		}
+#ifdef ELF_MD_POPULATE_AUX
+		error = ELF_MD_POPULATE_AUX(l, a, (a - ai));
+		if (error)
+			return error;
+#endif
 
 		exec_free_emul_arg(pack);
 	}

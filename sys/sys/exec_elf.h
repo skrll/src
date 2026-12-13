@@ -1087,6 +1087,10 @@ typedef struct {
 #define AT_ICACHEBSIZE	11	/* Instruction cache block size */
 #define AT_UCACHEBSIZE	12	/* Unified cache block size */
 #define AT_STACKBASE	13	/* Base address of the main thread */
+#define AT_HWCAP	16	/* CPU features #1 */
+#define AT_HWCAP2	26	/* CPU features #2 */
+#define AT_HWCAP3	29	/* CPU features #3 */
+#define AT_HWCAP4	30	/* CPU features #4 */
 
 	/* Vendor specific */
 #define AT_MIPS_NOTELF	10	/* XXX a_val != 0 -> MIPS XCOFF executable */
@@ -1477,7 +1481,7 @@ struct netbsd_elfcore_procinfo {
 #define ELF_MAXSHNUM	32768
 #define ELF_MAXNOTESIZE	1024
 
-#define ELF_AUX_ENTRIES 15	/* Max size of aux array passed to loader */
+#define ELF_AUX_ENTRIES 19	/* Max size of aux array passed to loader */
 #define ELF32_NO_ADDR	(~(Elf32_Addr)0) /* Indicates addr. not yet filled in */
 #define ELF32_LINK_ADDR ((Elf32_Addr)-2) /* advises to use link address */
 #define ELF64_NO_ADDR	(~(Elf64_Addr)0) /* Indicates addr. not yet filled in */
