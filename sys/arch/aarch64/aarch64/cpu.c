@@ -565,7 +565,7 @@ cpu_init_counter(struct cpu_info *ci)
 /*
  * Fill in this CPUs id data.  Must be called on all cpus.
  */
-void __noasan
+void __init_text
 cpu_setup_id(struct cpu_info *ci)
 {
 	struct aarch64_sysctl_cpu_id *id = &ci->ci_id;
@@ -808,7 +808,7 @@ cpu_init_processor(int cpuindex)
  * printf isn't available as kmutex(9) relies on curcpu which isn't setup yet.
  *
  */
-void __noasan
+void __init_text
 cpu_init_secondary_processor(int cpuindex)
 {
 	cpu_init_processor(cpuindex);

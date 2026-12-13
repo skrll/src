@@ -99,7 +99,7 @@ nvmm_el2_pointer_xtok(const void *ptr)
 	return (const void *)va;
 }
 
-paddr_t
+paddr_t __nvhe_text
 aarch64_gva_to_pa(uint64_t spsr, vaddr_t va)
 {
 	paddr_t pa = -1;
@@ -116,7 +116,7 @@ aarch64_gva_to_pa(uint64_t spsr, vaddr_t va)
 	return pa;
 }
 
-paddr_t
+paddr_t __nvhe_text
 aarch64_gva_to_ipa(uint64_t spsr, vaddr_t va)
 {
 	paddr_t ipa = -1;
@@ -133,9 +133,10 @@ aarch64_gva_to_ipa(uint64_t spsr, vaddr_t va)
 	return ipa;
 }
 
-int has_cortex_a57_erratum_834220 = 0;	//XXXXXXXXX
+// XXXXXXXXX
+int has_cortex_a57_erratum_834220 __nvhe_data = 0;
 
-paddr_t
+paddr_t __nvhe_text
 aarch64_get_fault_ipa(struct trapframe *tf)
 {
 	paddr_t ipa;
@@ -166,7 +167,7 @@ aarch64_get_fault_ipa(struct trapframe *tf)
 	return ipa;
 }
 
-void
+void __nvhe_text
 aarch64_el2_init(struct trapframe *tf)
 {
 	/*
@@ -263,7 +264,7 @@ aarch64_el2_init(struct trapframe *tf)
 #define NVMMHIST_CTXDUMP_SR7	__BIT(23)
 
 
-static void
+static void __nvhe_text
 vcpu_context_dump(struct trapframe *tf, const struct nvmm_aarch64_state *state,
     struct aarch64_cpudata_hyp *hyp, bool is_enter, uint64_t hcr)
 {
@@ -472,7 +473,7 @@ vcpu_context_dump(struct trapframe *tf, const struct nvmm_aarch64_state *state,
 
 
 
-static void
+static void __nvhe_text
 vcpu_context_save(struct trapframe *tf, struct nvmm_aarch64_state *state,
     struct aarch64_cpudata_hyp *hyp)
 {
@@ -605,7 +606,7 @@ vcpu_context_save(struct trapframe *tf, struct nvmm_aarch64_state *state,
 	}
 }
 
-static void
+static void __nvhe_text
 vcpu_context_load(struct trapframe *tf, const struct nvmm_aarch64_state *state,
     struct aarch64_cpudata_hyp *hyp)
 {
@@ -756,7 +757,7 @@ aarch64_timer_interrupt(uint64_t ctl)
 	return enabled && !masked && fired;
 }
 
-static void
+static void __nvhe_text
 aarch64_vmexit_context(struct trapframe *tf, struct aarch64_cpudata *cpudata)
 {
 	struct cpu_info * const ci = aarch64nvmm_curcpu();
@@ -794,7 +795,7 @@ aarch64_vmexit_context(struct trapframe *tf, struct aarch64_cpudata *cpudata)
 	ci->ci_invm = false;
 }
 
-void
+void __nvhe_text
 aarch64_el2_vmexit_irq(struct trapframe *tf)
 {
 	struct cpu_info * const ci = aarch64nvmm_curcpu();
@@ -890,7 +891,7 @@ struct sysreg_table {
 #endif
 
 /* must be sorted by code */
-const struct sysreg_table sysreg_trapped[] = {
+const struct sysreg_table sysreg_trapped[] __nvhe_rodata = {
 	/*         op0 op1 CRn CRm op2 ID 					writable?  name             */
 	{ SYSREG_ENC(3, 0,  0,  3, 0), NVMM_AARCH64_TID_MVFR0_EL1,		false, "MVFR0_EL1"	},
 	{ SYSREG_ENC(3, 0,  0,  3, 1), NVMM_AARCH64_TID_MVFR1_EL1,		false, "MVFR1_EL1"	},
@@ -957,7 +958,7 @@ const struct sysreg_table sysreg_trapped[] = {
 };
 
 
-static void
+static void __nvhe_text
 sysreg_table_check(const struct sysreg_table *table, size_t tablenum)
 {
 #ifdef DEBUG
@@ -970,7 +971,7 @@ sysreg_table_check(const struct sysreg_table *table, size_t tablenum)
 #endif
 }
 
-static const struct sysreg_table *
+static const struct sysreg_table *  __nvhe_text
 sysreg_bsearch(const struct sysreg_table *table, size_t tablenum, uint32_t code)
 {
 	const struct sysreg_table *base = table;
@@ -1029,7 +1030,7 @@ aarch64_idcache_inv_all(struct cpu_info *ci)
 extern uint64_t nvmmdebug;
 #endif
 
-static int
+static int __nvhe_text
 emul_sysreg_rw(struct trapframe *tf)
 {
 	const uint64_t esr = tf->tf_esr;
@@ -1401,7 +1402,7 @@ printf("%s:%d PC=%016"PRIx64" mrs R%"__PRIuBIT", %s <- 0x%016"PRIx64"\n",
 	return 0;
 }
 
-void
+void __nvhe_text
 aarch64_el2_vmexit_trap(struct trapframe *tf)
 {
 	struct cpu_info * const ci = aarch64nvmm_curcpu();
@@ -1510,7 +1511,7 @@ aarch64_el2_vmexit_trap(struct trapframe *tf)
 	}
 }
 
-void
+void __nvhe_text
 aarch64_el2_vmenter_context(struct trapframe *tf, struct aarch64_cpudata *cpudata)
 {
 	KASSERTMSG((reg_daif_read() & DAIF_MASK) == DAIF_MASK,
@@ -1569,7 +1570,7 @@ aarch64_el2_vmenter_context(struct trapframe *tf, struct aarch64_cpudata *cpudat
 	ci->ci_invm = true;
 }
 
-void
+void __nvhe_text
 aarch64_el2_vmenter(struct trapframe *tf)
 {
 	KASSERTMSG((reg_daif_read() & DAIF_MASK) == DAIF_MASK,
@@ -1581,7 +1582,7 @@ aarch64_el2_vmenter(struct trapframe *tf)
 }
 
 /* do TLB and CACHE operation with vm's VTTBR_EL2 */
-void
+void __nvhe_text
 aarch64_el2_maintain_ipa(struct trapframe *tf)
 {
 	NVMMHIST_FUNC();

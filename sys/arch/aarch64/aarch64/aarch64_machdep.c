@@ -107,13 +107,14 @@ vaddr_t kasan_kernelsize;
 /* XXX */
 vaddr_t physical_start;
 vaddr_t physical_end;
+
 /* filled in before cleaning bss. keep in .data */
-u_long kern_vtopdiff __attribute__((__section__(".data")));
+u_long kern_vtopdiff __nvhe_data;
+int e2h_enabled __nvhe_data;
 
 /* extra physical memory allocated from round_page(_end[]) */
 long kernend_extra;
 
-int e2h_enabled;
 
 /* dump configuration */
 int	cpu_dump(void);

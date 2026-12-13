@@ -68,7 +68,7 @@ struct nvmm_aarch64_state;
  * Any modifiers ('h','l','k','t','z','q') are ignored, and '\n' will be
  * replaced to '\r\n' internally.
  */
-int
+int __nvhe_text
 uartprintf(const char * restrict fmt, ...)
 {
 #ifdef EARLYCONS
@@ -197,7 +197,7 @@ uartprintf(const char * restrict fmt, ...)
 #endif /* EARLYCONS */
 }
 
-void
+void __nvhe_text
 dump_el2_trapframe(struct trapframe *tf)
 {
 	uartprintf("    pc=%016"PRIxREGISTER",   spsr=%016"PRIxREGISTER"\n",
@@ -238,7 +238,7 @@ dump_el2_trapframe(struct trapframe *tf)
 	    tf->tf_reg[30],  tf->tf_sp);
 }
 
-static void
+static void __nvhe_text
 aarch64_guest_backtrace_fp(uint64_t spsr, uint64_t fp)
 {
 	vaddr_t fp_va= fp;
@@ -255,7 +255,7 @@ aarch64_guest_backtrace_fp(uint64_t spsr, uint64_t fp)
 	}
 }
 
-static void
+static void __nvhe_text
 aarch64_guest_backtrace_tf(struct trapframe *tf, struct trapframe *gtf)
 {
 	vaddr_t fp_va = gtf->tf_reg[29];
@@ -272,7 +272,7 @@ aarch64_guest_backtrace_tf(struct trapframe *tf, struct trapframe *gtf)
 	}
 }
 
-static void
+static void __nvhe_text
 dump_guest_regs(struct trapframe *tf)
 {
 	dump_el2_trapframe(tf);
@@ -286,7 +286,7 @@ dump_guest_regs(struct trapframe *tf)
 	uartprintf("\n");
 }
 
-void
+void __nvhe_text
 el2sync_el_low(struct trapframe *tf)
 {
 	const uint64_t esr = tf->tf_esr;
@@ -406,7 +406,7 @@ el2sync_el_low(struct trapframe *tf)
 
 }
 
-void
+void __nvhe_text
 el2irq_el_low(struct trapframe *tf)
 {
 	struct cpu_info * const ci = aarch64nvmm_curcpu();
@@ -435,7 +435,7 @@ el2irq_el_low(struct trapframe *tf)
 	aarch64_el2_vmexit_irq(tf);
 }
 
-void
+void __nvhe_text
 el2fiq_el_low(struct trapframe *tf)
 {
 	struct cpu_info * const ci = aarch64nvmm_curcpu();
@@ -464,7 +464,7 @@ el2fiq_el_low(struct trapframe *tf)
 	aarch64_el2_vmexit_irq(tf);
 }
 
-void
+void __nvhe_text
 el2error_el_low(struct trapframe *tf)
 {
 	struct cpu_info * const ci = aarch64nvmm_curcpu();
@@ -493,11 +493,12 @@ el2error_el_low(struct trapframe *tf)
 	aarch64_el2_vmexit_trap(tf);
 }
 
+// XXXNH  __nvhe_data
 extern u_long kern_vtopdiff;
 
 #define bad_trap_el2(trapfunc)						\
 void trapfunc(struct trapframe *);					\
-void									\
+void  __nvhe_text 							\
 trapfunc(struct trapframe *tf)						\
 {									\
 	uint64_t vpc = tf->tf_pc + kern_vtopdiff;			\

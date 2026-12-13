@@ -515,6 +515,7 @@ nvmm_aarch64_machine_create(struct nvmm_machine *mach)
 	NVMMHIST_LOG(nvmmdebug, "st2_table=%#jx, st2_table_pa=%#jx (%d concatenated)",
 	    pm->pm_st2_table, pm->pm_st2_table_pa, pm->pm_st2_concatenate_num, 0);
 
+	// XXXNH el2?!?
 	machdata = kmem_zalloc(sizeof(struct aarch64_machdata), KM_SLEEP);
 	mach->machdata = machdata;
 
@@ -556,6 +557,9 @@ nvmm_aarch64_vcpu_create(struct nvmm_machine *mach, struct nvmm_cpu *vcpu)
 	 */
 	CTASSERT(sizeof(*cpudata) < PAGE_SIZE);
 
+	// XXXNH maybe this thing should be statically allocated for NVHE
+	// XXXNH so it can be mapped into EL2 easily.
+	// XXXNH this is the EL2 accessed thing
 	cpudata = (struct aarch64_cpudata *)uvm_km_alloc(kernel_map,
 	    roundup(sizeof(*cpudata), PAGE_SIZE), PAGE_SIZE,
 	    UVM_KMF_WIRED | UVM_KMF_ZERO);

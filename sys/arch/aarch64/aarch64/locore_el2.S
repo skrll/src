@@ -40,8 +40,6 @@ RCSID("$NetBSD: locore_el2.S,v 1.17 2026/11/30 13:27:17 skrll Exp $")
  */
 
 	.global drop_to_el1
-	.text
-
 drop_to_el1_inline:
 	mov	x8, lr
 	bl	drop_to_el1

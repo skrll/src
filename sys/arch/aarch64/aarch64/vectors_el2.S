@@ -36,7 +36,7 @@
 RCSID("$NetBSD$")
 
 	ARMV8_DEFINE_OPTIONS
-	.text
+	.section .text.nvhe, "ax", %progbits
 
 .macro CTASSERT	expr
 	.if !(\expr)
@@ -335,7 +335,6 @@ ENTRY_NP(el2trap_el_low_exit)
 	 */
 	ERET
 END(el2trap_el_low_exit)
-
 
 
 	.balign 64

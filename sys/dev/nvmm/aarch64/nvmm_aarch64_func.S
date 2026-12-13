@@ -63,6 +63,7 @@ END(aarch64_hvc_vmenter)
  * called from EL2
  */
 	.balign	128
+	.section .text.nvhe, "ax", %progbits
 ENTRY_NP(nvmm_aarch64_load_fpregs)
 	ldp	q0, q1, [x0, #(0 * 16)]
 	ldp	q2, q3, [x0, #(2 * 16)]

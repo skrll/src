@@ -12,10 +12,18 @@ SECTIONS
 	{
 		PROVIDE(__kernel_text = .);
 		PROVIDE(kernel_text = .);
+		PROVIDE(_stextinit = .);
+		*(.text.init)
+		PROVIDE(_etextinit = .);
+		. = ALIGN(PAGE_SIZE);
+		PROVIDE(_stextnvhe = .);
+		*(.text.nvhe)
+		PROVIDE(_etextnvhe = .);
+		. = ALIGN(PAGE_SIZE);
 		*(.text)
 		*(.text.*)
 		*(.stub)
-	} =0
+	} = 0
 
 	/* Move .rodata to the next L2 block to set unexecutable */
 	. = ALIGN(L2_SIZE);
@@ -45,7 +53,16 @@ SECTIONS
 	.data :
 	{
 		PROVIDE(__data_start = .);
+		. = ALIGN(L2_SIZE);
 		*(.data)
+		. = ALIGN(PAGE_SIZE);
+		PROVIDE(_sdatainit = .);
+		*(.data.init)
+		PROVIDE(_edatainit = .);
+		. = ALIGN(PAGE_SIZE);
+		PROVIDE(_sdatanvhe = .);
+		*(.data.nvhe)
+		PROVIDE(_edatanvhe = .);
 	}
 
 	. = ALIGN(COHERENCY_UNIT);
@@ -63,10 +80,14 @@ SECTIONS
 	_edata = .;
 	PROVIDE (edata = .);
 
+	. = ALIGN(PAGE_SIZE);
 	__bss_start = .;
 	__bss_start__ = .;
 	.bss :
 	{
+		*(.bss.init)
+		PROVIDE(_ebssinit = .);
+		. = ALIGN(PAGE_SIZE);
 		*(.bss)
 		*(.bss.*)
 		*(COMMON)

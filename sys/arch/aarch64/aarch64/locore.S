@@ -111,9 +111,10 @@ RCSID("$NetBSD: locore.S,v 1.113 2026/12/12 15:55:55 skrll Exp $")
 #define PRINT(string)	bl xprint; .asciz string; .align 2
 
 
-	.text
+	.section .text.init, "ax", %progbits
 	.align	3
-ASENTRY_NP(aarch64_start)
+	.global aarch64_start
+aarch64_start:
 	/* keep lr & sp for return to bootloader if possible */
 	mov	x24, lr
 	mov	x25, sp
@@ -370,7 +371,8 @@ printcpu:
  * If enabled by PSCI then the PSCI implementation ensures that the core is fully
  * integrated into the SoC's cache coherency domain
  */
-ENTRY_NP(cpu_mpstart)
+	.global cpu_mpstart
+cpu_mpstart:
 	mrs	x8, CurrentEL
 	lsr	x8, x8, #2
 	cmp	x8, #0x2
@@ -578,7 +580,8 @@ toomanycpus:
 
 #else /* MULTIPROCESSOR */
 
-ENTRY_NP(cpu_mpstart)
+	.global cpu_mpstart
+cpu_mpstart:
 1:	wfi
 	b	1b
 END(cpu_mpstart)
@@ -608,7 +611,8 @@ xprint:
  * uartputs(str) - print strings with replacing "\n" to "\r\n".
  * returns the address after the end of the string. (x0 = next of '\0')
  */
-ENTRY_NP(uartputs)
+	.global uartputs
+uartputs:
 	stp	x19, lr, [sp, #-16]!
 	mov	x19, x0
 	ldrb	w0, [x19], #1

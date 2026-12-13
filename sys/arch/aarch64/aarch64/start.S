@@ -35,6 +35,8 @@
 
 RCSID("$NetBSD: start.S,v 1.16 2026/11/27 14:17:24 skrll Exp $")
 
+	.section .text.init, "ax", %progbits
+
 /*
  * Padding at start of kernel image to make room for 64-byte header
  * (non-ELF booting)
@@ -149,7 +151,8 @@ start:
 
 	b	aarch64_start		/* aarch64_start() @ aarch64/locore.S */
 
-ENTRY_NP(uartputc)
+	.global uartputc
+uartputc:
 #ifdef EARLYCONS
 	b	___CONCAT(EARLYCONS, _platform_early_putchar)
 #endif

@@ -53,7 +53,7 @@ int aarch64_hafdbs_enabled __read_mostly;
 int aarch64_pan_enabled __read_mostly;
 int aarch64_pac_enabled __read_mostly;
 
-static void __noasan
+static void __init_text
 extract_cacheunit(int level, bool insn, int cachetype,
     struct aarch64_cache_info *cacheinfo)
 {
@@ -96,7 +96,7 @@ extract_cacheunit(int level, bool insn, int cachetype,
 }
 
 /* Must be called on each processor */
-void __noasan
+void __init_text
 aarch64_getcacheinfo(struct cpu_info *ci)
 {
 	struct aarch64_cache_info * const cinfo = ci->ci_cacheinfo;

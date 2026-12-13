@@ -67,4 +67,20 @@
 #define __ALIGNBYTES		(sizeof(int) - 1)
 #endif
 
+#define __init_text							\
+    __attribute__((__section__(".text.init"))) __noasan
+#define __init_data							\
+    __attribute__((__section__(".data.init")))
+#define __init_bss							\
+    __attribute__((__section__(".bss.init")))
+
+#define __nvhe_text							\
+    __attribute__((__section__(".text.nvhe"))) __noasan
+#define __nvhe_rodata							\
+    __attribute__((__section__(".rodata.nvhe")))
+#define __nvhe_data							\
+    __attribute__((__section__(".data.nvhe")))
+#define __nvhe_bss							\
+    __attribute__((__section__(".bss.nvhe")))
+
 #endif /* !_ARM_CDEFS_H_ */
