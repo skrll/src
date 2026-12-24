@@ -41,10 +41,10 @@ RCSID("$NetBSD: locore_el2.S,v 1.17 2026/11/30 13:27:17 skrll Exp $")
 	.text
 
 drop_to_el1_inline:
-	mov	x8, lr
-	bl	drop_to_el1
-	mov	lr, x8
-	b	drop_to_el1_inline_done
+	/*
+	 * No need to preserve lr. Point it at drop_to_el1_inline_done for BP.
+	 */
+	adr	lr, drop_to_el1_inline_done
 
 	/*
 	 * If we are started in EL2, configure the required hypervisor
@@ -116,7 +116,7 @@ no_el2_host_mode:
 	msr	cntvoff_el2, xzr
 
 	/* Set the hypervisor trap vectors. */
-	adr	x2, hyp_vectors
+	adrl	x2, hyp_vectors
 	msr	vbar_el2, x2
 
 	mov	x2, #(SPSR_F | SPSR_I | SPSR_A | SPSR_A64_D | SPSR_M_EL1H)
@@ -165,10 +165,15 @@ no_el2_host_mode:
 	     __BIT(4)   /* SA0 */					\
 	)
 
-#define	VECT_EMPTY	\
-	.align 7;	\
-	1:	b	1b
+drop_to_el1_inline_done:
 
+
+#define	VECT_EMPTY		\
+	.align 7;		\
+1:	b	1b
+
+	.pushsection .text.vectors
+	/* VBAR_ELx[11:0] are RES0 */
 	.align 11
 hyp_vectors:
 	VECT_EMPTY	/* Synchronous EL2t */
@@ -190,6 +195,5 @@ hyp_vectors:
 	VECT_EMPTY	/* IRQ 32-bit EL1 */
 	VECT_EMPTY	/* FIQ 32-bit EL1 */
 	VECT_EMPTY	/* Error 32-bit EL1 */
-
-drop_to_el1_inline_done:
-	nop
+	.align 7
+	.popsection

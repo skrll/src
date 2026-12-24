@@ -1,5 +1,7 @@
 /*	$NetBSD: vectors.S,v 1.29 2022/06/26 11:14:36 jmcneill Exp $	*/
 
+#define _TEXT_SECTION .section .text.vectors, "ax", @progbits
+
 #include <aarch64/asm.h>
 #include <aarch64/locore.h>
 
